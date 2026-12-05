@@ -195,7 +195,7 @@ importers:
         specifier: ^0.6.2
         version: 0.6.2(magicast@0.5.5)
       knip:
-        specifier: ^6.51.0
+        specifier: ^6.51.1
         version: 6.51.1
       oxfmt:
         specifier: ^0.81.0
