@@ -290,7 +290,7 @@ importers:
         specifier: ^2.3.4
         version: 2.3.4(vite@8.4.1(@types/node@26.6.11)(jiti@2.7.0)(yaml@2.9.1))
       vue-tsc:
-        specifier: ^3.3.14
+        specifier: ^3.4.0
         version: 3.4.0(typescript@6.0.3)
 
   packages/shared:
