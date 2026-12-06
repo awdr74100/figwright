@@ -28,6 +28,6 @@
     "tailwindcss": "^4.3.5",
     "vite": "^8.4.1",
     "vite-plugin-singlefile": "^2.3.4",
-    "vue-tsc": "^3.3.14"
+    "vue-tsc": "^3.4.0"
   }
 }
