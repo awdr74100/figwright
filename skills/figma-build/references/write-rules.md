@@ -345,8 +345,9 @@ first:
 - A container (wrapper, row, card, button) should **`HUG`** so it shrinks to its content instead of
   staying a fixed **100×100** box — this is the single most common write miss. A side you don't
   give `create_frame` stays 100, its counter axis FIXED until you set `HUG`. Pass only the side the
-  source fixes (a card's `w-[360px]`) and let the other hug: with `autoLayout`, the side passed is
-  FIXED and the primary axis hugs its content.
+  source fixes (a card's `w-[360px]`): with `autoLayout`, the side passed is FIXED and the primary
+  axis hugs its content, but the counter axis does not — a `VERTICAL` card given a width hugs its
+  height on its own, while a `HORIZONTAL` row given a width needs `layoutSizingVertical: 'HUG'`.
 - A child that should stretch fills with **`FILL`** — append it into its auto-layout parent first.
 - `FIXED` keeps an explicit size (e.g. a card pinned to a column width).
 
