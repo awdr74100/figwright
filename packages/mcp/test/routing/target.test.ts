@@ -4,9 +4,11 @@ import type { PluginSessionInfo } from '../../src/routing/sessions.js';
 import {
   bindFileTarget,
   clearFileTarget,
+  extractTargetScope,
   FileTargetError,
   getFileTarget,
   resolveFileTarget,
+  runWithTargetScope,
 } from '../../src/routing/target.js';
 
 const session = (id: string, fileName: string | null, pageName = 'Page 1'): PluginSessionInfo => ({
@@ -131,5 +133,114 @@ describe('resolveFileTarget', () => {
     await expect(resolveFileTargetWith(source(session('s-1', 'Brand')))).rejects.toThrow(
       /never reported a file name/,
     );
+  });
+});
+
+describe('extractTargetScope', () => {
+  it('prefers _meta["antigravity.google/conversation_id"] and trims whitespace', () => {
+    expect(
+      extractTargetScope({
+        sessionId: 'transport-session',
+        mcpReq: { _meta: { 'antigravity.google/conversation_id': '  conv-123  ' } },
+      }),
+    ).toBe('conv-123');
+  });
+
+  it('falls back to transport sessionId when conversation_id is absent or blank', () => {
+    expect(
+      extractTargetScope({
+        sessionId: '  sess-abc  ',
+        mcpReq: { _meta: { 'antigravity.google/conversation_id': '   ' } },
+      }),
+    ).toBe('sess-abc');
+  });
+
+  it('returns undefined when neither conversation_id nor sessionId is a non-empty string', () => {
+    expect(extractTargetScope(undefined)).toBeUndefined();
+    expect(
+      extractTargetScope({
+        sessionId: ' ',
+        mcpReq: { _meta: { 'antigravity.google/conversation_id': 42 } },
+      }),
+    ).toBeUndefined();
+  });
+});
+
+describe('runWithTargetScope', () => {
+  it('isolates concurrent async conversations without cross-talk', async () => {
+    const delayed =
+      (delayMs: number, ...sessions: PluginSessionInfo[]) =>
+      async (): Promise<readonly PluginSessionInfo[]> => {
+        await new Promise(resolve => setTimeout(resolve, delayMs));
+        return sessions;
+      };
+
+    const all = [session('s-1', 'Alpha'), session('s-2', 'Beta')];
+
+    const [boundA, boundB] = await Promise.all([
+      runWithTargetScope('conv-a', async () => {
+        await bindFileTarget(delayed(25, ...all), { fileName: 'Alpha' });
+        const resolved = await resolveFileTarget(delayed(10, ...all), delayed(10, ...all));
+        return { target: getFileTarget(), resolved };
+      }),
+      runWithTargetScope('conv-b', async () => {
+        await bindFileTarget(delayed(5, ...all), { fileName: 'Beta' });
+        const resolved = await resolveFileTarget(delayed(15, ...all), delayed(15, ...all));
+        return { target: getFileTarget(), resolved };
+      }),
+    ]);
+
+    expect(boundA.target).toEqual({ sessionId: 's-1', fileName: 'Alpha' });
+    expect(boundA.resolved).toBe('s-1');
+    expect(boundB.target).toEqual({ sessionId: 's-2', fileName: 'Beta' });
+    expect(boundB.resolved).toBe('s-2');
+    // Unscoped default caller must stay untouched by scoped runs.
+    expect(getFileTarget()).toBeNull();
+
+    await runWithTargetScope('conv-a', () => {
+      clearFileTarget();
+      expect(getFileTarget()).toBeNull();
+    });
+    await runWithTargetScope('conv-b', () => {
+      expect(getFileTarget()).toEqual({ sessionId: 's-2', fileName: 'Beta' });
+      clearFileTarget();
+    });
+  });
+
+  it('falls back to the shared default scope when scope is undefined or blank', async () => {
+    await runWithTargetScope(undefined, () =>
+      bindFileTarget(source(session('s-1', 'Alpha')), { fileName: 'Alpha' }),
+    );
+    expect(getFileTarget()).toEqual({ sessionId: 's-1', fileName: 'Alpha' });
+    await runWithTargetScope('   ', () => {
+      expect(getFileTarget()).toEqual({ sessionId: 's-1', fileName: 'Alpha' });
+    });
+  });
+
+  it('evicts the least-recently-used non-default scopes beyond 512 while preserving active and default', async () => {
+    await bindFileTarget(source(session('s-default', 'Default')), { fileName: 'Default' });
+
+    const s1 = source(session('s-scope', 'Scoped'));
+    for (let i = 0; i < 513; i += 1) {
+      await runWithTargetScope(`evict-test-${i}`, async () => {
+        await bindFileTarget(s1, { sessionId: 's-scope' });
+      });
+      // Touch evict-test-0 partway through so evict-test-1 becomes the true LRU entry.
+      if (i === 10) {
+        runWithTargetScope('evict-test-0', () => getFileTarget());
+      }
+    }
+
+    expect(getFileTarget()).toEqual({ sessionId: 's-default', fileName: 'Default' });
+    runWithTargetScope('evict-test-0', () => {
+      expect(getFileTarget()).toEqual({ sessionId: 's-scope', fileName: 'Scoped' });
+    });
+    runWithTargetScope('evict-test-1', () => {
+      expect(getFileTarget()).toBeNull();
+    });
+
+    for (let i = 0; i < 513; i += 1) {
+      runWithTargetScope(`evict-test-${i}`, () => clearFileTarget());
+    }
   });
 });

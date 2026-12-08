@@ -1,3 +1,5 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
+
 import { describeSessions, type PluginSessionInfo, sessionsMatchingFile } from './sessions.js';
 
 /**
@@ -65,17 +67,91 @@ export class FileTargetError extends Error {
   }
 }
 
-let target: FileTarget | null = null;
+const DEFAULT_TARGET_SCOPE = '__default__';
+const MAX_TARGET_SCOPES = 512;
 
-export const getFileTarget = (): FileTarget | null => target;
+/**
+ * Conversation/session key carried on an MCP tool call context.
+ *
+ * Host processes that multiplex multiple conversations onto a single stdio server (e.g. via
+ * `_meta['antigravity.google/conversation_id']` or a transport `sessionId`) share one module graph,
+ * so storing `use_file` in a single module-level variable causes concurrent conversations to
+ * overwrite each other's claimed file. Scoping the map by `AsyncLocalStorage` isolates every
+ * conversation while leaving single-session hosts on `DEFAULT_TARGET_SCOPE` unchanged.
+ */
+interface TargetScopeContext {
+  sessionId?: string;
+  mcpReq?: {
+    _meta?: Record<string, unknown>;
+  };
+}
+
+const ANTIGRAVITY_CONVERSATION_ID_META = 'antigravity.google/conversation_id';
+
+const scopeStore = new AsyncLocalStorage<string>();
+const targets = new Map<string, FileTarget>();
+
+const currentScope = (): string => scopeStore.getStore() ?? DEFAULT_TARGET_SCOPE;
+
+const nonEmptyString = (value: unknown): string | undefined => {
+  if (typeof value !== 'string') return undefined;
+  const trimmed = value.trim();
+  return trimmed === '' ? undefined : trimmed;
+};
+
+/** Extract the isolation scope for a tool invocation, or `undefined` to use the default scope. */
+export const extractTargetScope = (ctx: TargetScopeContext | undefined): string | undefined => {
+  const meta =
+    ctx?.mcpReq === undefined
+      ? undefined
+      : (Reflect.get(ctx.mcpReq, '_meta') as Record<string, unknown> | undefined);
+  return nonEmptyString(meta?.[ANTIGRAVITY_CONVERSATION_ID_META]) ?? nonEmptyString(ctx?.sessionId);
+};
+
+/** Run a tool invocation within an explicit conversation/session target scope. */
+export const runWithTargetScope = <T>(scope: string | undefined, fn: () => T): T => {
+  const normalized = nonEmptyString(scope);
+  return normalized === undefined ? fn() : scopeStore.run(normalized, fn);
+};
+
+const readScopedTarget = (scope: string): FileTarget | null => {
+  const existing = targets.get(scope);
+  if (existing === undefined) return null;
+  // Refresh Map insertion order so active scopes stay ahead of LRU eviction.
+  targets.delete(scope);
+  targets.set(scope, existing);
+  return existing;
+};
+
+const writeScopedTarget = (scope: string, next: FileTarget): FileTarget => {
+  targets.delete(scope);
+  targets.set(scope, next);
+  if (scope !== DEFAULT_TARGET_SCOPE) {
+    let nonDefaultCount = targets.size - (targets.has(DEFAULT_TARGET_SCOPE) ? 1 : 0);
+    for (const key of targets.keys()) {
+      if (nonDefaultCount <= MAX_TARGET_SCOPES) break;
+      if (key === DEFAULT_TARGET_SCOPE) continue;
+      targets.delete(key);
+      nonDefaultCount -= 1;
+    }
+  }
+  return next;
+};
+
+export const getFileTarget = (): FileTarget | null => readScopedTarget(currentScope());
 
 export const clearFileTarget = (): void => {
-  target = null;
+  targets.delete(currentScope());
 };
 
 /** Test seam: restore module state between cases. */
 export const setFileTarget = (next: FileTarget | null): void => {
-  target = next;
+  const scope = currentScope();
+  if (next === null) {
+    targets.delete(scope);
+    return;
+  }
+  writeScopedTarget(scope, next);
 };
 
 export interface BindOutcome {
@@ -111,8 +187,11 @@ export const bindFileTarget = async (
         `no connected session ${request.sessionId}. Connected now: ${describeSessions(sessions)}`,
       );
     }
-    target = { sessionId: match.id, fileName: match.fileName };
-    return { target, sessions };
+    const bound = writeScopedTarget(currentScope(), {
+      sessionId: match.id,
+      fileName: match.fileName,
+    });
+    return { target: bound, sessions };
   }
 
   if (request.fileName !== undefined) {
@@ -130,8 +209,11 @@ export const bindFileTarget = async (
       );
     }
     const only = matches[0] as PluginSessionInfo;
-    target = { sessionId: only.id, fileName: only.fileName };
-    return { target, sessions };
+    const bound = writeScopedTarget(currentScope(), {
+      sessionId: only.id,
+      fileName: only.fileName,
+    });
+    return { target: bound, sessions };
   }
 
   throw new FileTargetError('use_file needs either fileName or sessionId');
@@ -155,20 +237,22 @@ export const resolveFileTarget = async (
   connectedSessions: SessionSource,
   probeSessions: SessionSource,
 ): Promise<string | undefined> => {
-  if (target === null) return undefined;
+  const scope = currentScope();
+  const current = readScopedTarget(scope);
+  if (current === null) return undefined;
 
   // Recognising the bound id needs no names, so the free source answers the common case.
-  if ((await connectedSessions()).some(s => s.id === target?.sessionId)) return target.sessionId;
+  if ((await connectedSessions()).some(s => s.id === current.sessionId)) return current.sessionId;
 
   // Past here a name has to be matched, and the relay's cached names are unreliable — a session
   // that reconnected moments ago has none at all. Ask the plugins.
   const sessions = await probeSessions();
-  if (sessions.some(s => s.id === target?.sessionId)) return target.sessionId;
+  if (sessions.some(s => s.id === current.sessionId)) return current.sessionId;
 
-  const bound = target.fileName;
+  const bound = current.fileName;
   if (bound === null) {
     throw new FileTargetError(
-      `the bound plugin session (${target.sessionId}) is gone and it never reported a file name, ` +
+      `the bound plugin session (${current.sessionId}) is gone and it never reported a file name, ` +
         `so it cannot be recovered. Connected now: ${describeSessions(sessions)}. ` +
         `Call use_file to pick one, or use_file({ release: true }) to follow the foreground file.`,
     );
@@ -177,7 +261,7 @@ export const resolveFileTarget = async (
   const matches = sessionsMatchingFile(sessions, bound);
   if (matches.length === 1) {
     const only = matches[0] as PluginSessionInfo;
-    target = { sessionId: only.id, fileName: only.fileName };
+    writeScopedTarget(scope, { sessionId: only.id, fileName: only.fileName });
     return only.id;
   }
 

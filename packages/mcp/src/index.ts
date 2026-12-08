@@ -8,7 +8,7 @@ import {
   type SearchNodesResult,
 } from '@figwright/shared';
 import { McpServer } from '@modelcontextprotocol/server';
-import type { CallToolResult } from '@modelcontextprotocol/server';
+import type { CallToolResult, ServerContext } from '@modelcontextprotocol/server';
 import { serveStdio, StdioServerTransport } from '@modelcontextprotocol/server/stdio';
 
 import pkg from '../package.json' with { type: 'json' };
@@ -28,6 +28,7 @@ import { SERVER_INSTRUCTIONS } from './instructions.js';
 import { wireShutdown } from './lifecycle.js';
 import { normalizeBatchOpIds, normalizeIdArgs } from './node-id.js';
 import { PROMPTS } from './prompts/registry.js';
+import { extractTargetScope, runWithTargetScope } from './routing/target.js';
 import { ANALYZE_PROJECT_TOOL_NAME, handleAnalyzeProject } from './tools/analyze-project.js';
 import { annotationsFor } from './tools/annotations.js';
 import { BATCH_TOOL_NAME } from './tools/batch.js';
@@ -263,18 +264,23 @@ const createMcpServer = (): McpServer => {
     // success to the user.
     // Last of all, the size net: whatever the tool built, a result past the client's message limit
     // is refused here rather than sent and losing the connection (tools/result-budget.ts).
-    const handler: ToolHandler = async args =>
-      assertWithinLimit(
-        spec.name,
-        await captureNotices(
-          () =>
-            run(
-              spec.name === BATCH_TOOL_NAME
-                ? normalizeBatchOpIds(normalizeIdArgs(args))
-                : normalizeIdArgs(args),
-            ),
-          (result, notices) =>
-            withSkewNotice(withRoutingNotice(result, notices.routing), notices.skew),
+    const handler = async (
+      args: Record<string, unknown>,
+      ctx: ServerContext,
+    ): Promise<CallToolResult> =>
+      runWithTargetScope(extractTargetScope(ctx), async () =>
+        assertWithinLimit(
+          spec.name,
+          await captureNotices(
+            () =>
+              run(
+                spec.name === BATCH_TOOL_NAME
+                  ? normalizeBatchOpIds(normalizeIdArgs(args))
+                  : normalizeIdArgs(args),
+              ),
+            (result, notices) =>
+              withSkewNotice(withRoutingNotice(result, notices.routing), notices.skew),
+          ),
         ),
       );
     // The spec's own Zod object goes straight through: it is already the Standard Schema object the
