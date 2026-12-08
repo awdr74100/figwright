@@ -1224,8 +1224,8 @@ const layoutPropsInverse: BatchInverse = {
     unbindAdded(node, bindings);
     restoreGeometry(node as SceneNode, geometry);
     await restoreProps(node, props);
-    // After the sizing is back: a FLEX track written while the axis still hugs would be turned
-    // into HUG again.
+    // Once the sizing is back. Either order lands the same (measured): putting the sizing back
+    // turns no track, and Figma keeps a FLEX track written to an axis that still hugs.
     const unchecked: string[] = [];
     for (const [key, value] of Object.entries(tracks ?? {})) {
       if (value === null) unchecked.push(key);

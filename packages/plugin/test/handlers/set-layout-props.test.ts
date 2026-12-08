@@ -281,6 +281,7 @@ describe('set_layout_props handler', () => {
       ['layoutSizingVertical', 'gridRowSizes'],
     ] as const) {
       Object.defineProperty(grid, axis, {
+        configurable: true,
         get: () => grid.sizing[axis],
         set: (value: string) => {
           grid.sizing[axis] = value;
@@ -333,6 +334,24 @@ describe('set_layout_props handler', () => {
       });
       expect(result).toEqual({ ok: true, nodeId: '2:1' });
       expect(grid.reads).toEqual({ gridColumnSizes: 1, gridRowSizes: 0 });
+    });
+
+    it('names only the tracks Figma did turn, should a FLEX track survive the HUG', async () => {
+      resetGridTrackReadsForTests();
+      const grid = fakeGrid(['FLEX', 'FLEX']);
+      const sizing = Object.getOwnPropertyDescriptor(grid, 'layoutSizingHorizontal')!;
+      Object.defineProperty(grid, 'layoutSizingHorizontal', {
+        get: () => sizing.get!.call(grid),
+        set: (value: string) => {
+          sizing.set!.call(grid, value);
+          grid.tracks.gridColumnSizes = ['HUG', 'FLEX'];
+        },
+      });
+      const result = (await createSetLayoutPropsHandler(fakeFigma({ '2:1': grid }))({
+        nodeId: '2:1',
+        layoutSizingHorizontal: 'HUG',
+      })) as LayoutPropsResult;
+      expect(result.adjusted).toMatch(/FLEX column 0 \(from 0\) into HUG/);
     });
 
     it.each(['FIXED', 'FILL'])('reads no track for %s, which turns none', async value => {

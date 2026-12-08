@@ -2534,7 +2534,9 @@ const makeSizedGrid = (columns: string[], rows: string[]) => {
     ['primaryAxisSizingMode', 'pa', 'gridColumnSizes'],
     ['counterAxisSizingMode', 'ca', 'gridRowSizes'],
   ] as const;
-  const props: Record<string, PropertyDescriptor> = { layoutMode: { get: () => 'GRID' } };
+  const props: Record<string, PropertyDescriptor> = {
+    layoutMode: { get: () => 'GRID', configurable: true },
+  };
   for (const [mode, k, key] of modes) {
     props[mode] = {
       get: () => sizing[k],
@@ -2580,6 +2582,7 @@ const makeSizedGrid = (columns: string[], rows: string[]) => {
     handler,
     state,
     io,
+    node: grid,
     spend: () => void (spent = true),
     break: () => void (broken = true),
   };
@@ -2625,6 +2628,18 @@ describe('batch inverse for set_layout_props on a GRID', () => {
       grid.handler({ ops: [props({ layoutSizingHorizontal: 'FIXED', layoutGrow: 1 }), FAIL] }),
     ).rejects.toThrow(/rolled back 1 applied op\(s\): /);
     expect(grid.state()).toEqual(before);
+    expect(grid.io).toEqual({ reads: [], writes: [] });
+  });
+
+  it('reads and writes no track on an auto-layout frame that is not a grid', async () => {
+    resetGridTrackReadsForTests();
+    const grid = makeSizedGrid(['FLEX'], ['FLEX']);
+    const before = grid.state();
+    Object.defineProperty(grid.node, 'layoutMode', { get: () => 'HORIZONTAL' });
+    await expect(
+      grid.handler({ ops: [props({ layoutSizingHorizontal: 'HUG' }), FAIL] }),
+    ).rejects.toThrow(/rolled back 1 applied op\(s\): /);
+    expect(grid.state().sizing).toEqual(before.sizing);
     expect(grid.io).toEqual({ reads: [], writes: [] });
   });
 
