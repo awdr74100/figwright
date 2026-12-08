@@ -38,7 +38,7 @@ export interface ConnectedFile {
   pluginVersion: string;
   /** Where an unbound call would go right now — the file the user last interacted with. */
   routed: boolean;
-  /** The file this server process has claimed via use_file. */
+  /** The file this agent has claimed via use_file. */
   bound: boolean;
   /** Another connected file answers to the same name, so use_file must be given the sessionId. */
   duplicateName?: boolean;

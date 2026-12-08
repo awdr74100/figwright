@@ -134,35 +134,74 @@ describe('resolveFileTarget', () => {
       /never reported a file name/,
     );
   });
+
+  // Recovery reads the claim, waits on the plugins, then writes. A use_file that lands during that
+  // wait is the newer decision, so the claim is read again after the wait, never carried across it.
+  describe.each([
+    ['for a caller that names no conversation', (fn: () => Promise<void>) => fn()],
+    [
+      'inside a conversation',
+      // The file's afterEach clears only the per-process claim, so this one cleans up its own.
+      (fn: () => Promise<void>) =>
+        runWithTargetScope('conv-a', async () => {
+          try {
+            await fn();
+          } finally {
+            clearFileTarget();
+          }
+        }),
+    ],
+  ])('when use_file runs while a recovery waits, %s', (_label, within) => {
+    const reopened = [session('s-3', 'Brand'), session('s-2', 'Other')];
+
+    it('keeps the newer claim instead of restoring the stale one', () =>
+      within(async () => {
+        await bindFileTarget(source(session('s-1', 'Brand')), { fileName: 'Brand' });
+        const claimingMidway = async (): Promise<readonly PluginSessionInfo[]> => {
+          await bindFileTarget(source(...reopened), { fileName: 'Other' });
+          return reopened;
+        };
+        expect(await resolveFileTarget(source(...reopened), claimingMidway)).toBe('s-2');
+        expect(getFileTarget()).toEqual({ sessionId: 's-2', fileName: 'Other' });
+      }));
+
+    it('honours a release instead of restoring the released claim', () =>
+      within(async () => {
+        await bindFileTarget(source(session('s-1', 'Brand')), { fileName: 'Brand' });
+        const releasingMidway = async (): Promise<readonly PluginSessionInfo[]> => {
+          clearFileTarget();
+          return reopened;
+        };
+        expect(await resolveFileTarget(source(...reopened), releasingMidway)).toBeUndefined();
+        expect(getFileTarget()).toBeNull();
+      }));
+  });
 });
 
 describe('extractTargetScope', () => {
-  it('prefers _meta["antigravity.google/conversation_id"] and trims whitespace', () => {
-    expect(
-      extractTargetScope({
-        sessionId: 'transport-session',
-        mcpReq: { _meta: { 'antigravity.google/conversation_id': '  conv-123  ' } },
-      }),
-    ).toBe('conv-123');
+  const ROOT = 'antigravity.google/root_conversation_id';
+  const CONVERSATION = 'antigravity.google/conversation_id';
+
+  it('scopes by the root conversation id, trimmed', () => {
+    expect(extractTargetScope({ mcpReq: { _meta: { [ROOT]: '  conv-123  ' } } })).toBe('conv-123');
   });
 
-  it('falls back to transport sessionId when conversation_id is absent or blank', () => {
-    expect(
-      extractTargetScope({
-        sessionId: '  sess-abc  ',
-        mcpReq: { _meta: { 'antigravity.google/conversation_id': '   ' } },
-      }),
-    ).toBe('sess-abc');
+  it('gives a subagent its parent conversation scope, not its own conversation id', () => {
+    const parent = { mcpReq: { _meta: { [CONVERSATION]: 'conv-1', [ROOT]: 'conv-1' } } };
+    const subagent = { mcpReq: { _meta: { [CONVERSATION]: 'conv-1-sub', [ROOT]: 'conv-1' } } };
+    expect(extractTargetScope(subagent)).toBe(extractTargetScope(parent));
   });
 
-  it('returns undefined when neither conversation_id nor sessionId is a non-empty string', () => {
+  it('never scopes by the conversation id alone, so a host without a root id keeps the per-process claim', () => {
+    // A subagent's conversation id differs from its parent's; scoping by it would strip the claim.
+    expect(extractTargetScope({ mcpReq: { _meta: { [CONVERSATION]: 'conv-1' } } })).toBeUndefined();
+  });
+
+  it('returns undefined for a missing, blank or non-string root id', () => {
     expect(extractTargetScope(undefined)).toBeUndefined();
-    expect(
-      extractTargetScope({
-        sessionId: ' ',
-        mcpReq: { _meta: { 'antigravity.google/conversation_id': 42 } },
-      }),
-    ).toBeUndefined();
+    expect(extractTargetScope({ mcpReq: {} })).toBeUndefined();
+    expect(extractTargetScope({ mcpReq: { _meta: { [ROOT]: '   ' } } })).toBeUndefined();
+    expect(extractTargetScope({ mcpReq: { _meta: { [ROOT]: 42 } } })).toBeUndefined();
   });
 });
 
@@ -215,6 +254,31 @@ describe('runWithTargetScope', () => {
     await runWithTargetScope('   ', () => {
       expect(getFileTarget()).toEqual({ sessionId: 's-1', fileName: 'Alpha' });
     });
+  });
+
+  it('runs a call that names no conversation as none, even when dispatched from inside one', async () => {
+    await bindFileTarget(source(session('s-1', 'Alpha')), { fileName: 'Alpha' });
+    await runWithTargetScope('conv-a', async () => {
+      await bindFileTarget(source(session('s-2', 'Beta')), { fileName: 'Beta' });
+      expect(runWithTargetScope(undefined, () => getFileTarget())).toEqual({
+        sessionId: 's-1',
+        fileName: 'Alpha',
+      });
+      clearFileTarget();
+    });
+  });
+
+  it('keeps the per-process claim out of reach of any conversation id', async () => {
+    await bindFileTarget(source(session('s-1', 'Alpha')), { fileName: 'Alpha' });
+    // Whatever a host sends — including what a reserved key for the default would have been.
+    for (const id of ['__default__', 'default', 'undefined', 'null']) {
+      await runWithTargetScope(id, async () => {
+        expect(getFileTarget()).toBeNull();
+        await bindFileTarget(source(session('s-2', 'Beta')), { fileName: 'Beta' });
+        clearFileTarget();
+      });
+    }
+    expect(getFileTarget()).toEqual({ sessionId: 's-1', fileName: 'Alpha' });
   });
 
   it('evicts the least-recently-used non-default scopes beyond 512 while preserving active and default', async () => {

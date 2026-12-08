@@ -111,7 +111,7 @@ type ToolHandler = (args: Record<string, unknown>) => Promise<CallToolResult>;
 
 const dispatchCtx = { node, follower, log };
 
-// Every tool call honours this process's claimed file (routing/target.ts). Unclaimed — the default,
+// Every tool call honours its agent's claimed file (routing/target.ts). Unclaimed — the default,
 // and the only state a single-agent user is ever in — it is `dispatchTool` unchanged.
 const dispatch = (tool: string, args: unknown): Promise<unknown> =>
   dispatchTargeted(dispatchCtx, tool, args);
@@ -255,6 +255,10 @@ const createMcpServer = (): McpServer => {
           throw importImageError(err, (rawArgs as { path?: unknown }).path, spec.name);
         }
       });
+    // First, the conversation: a host that serves several conversations from this one process names
+    // each on the call, and everything below runs as that conversation, so a use_file in one never
+    // redirects another (routing/target.ts). A call that names none runs against the per-process
+    // claim, as every call did before.
     // Normalize id args (a pasted Figma URL or dash-form node id → canonical colon id) once here, so
     // every tool — generic or special-cased — accepts them without per-handler conversion, and so
     // does each op of a batch.
@@ -285,7 +289,7 @@ const createMcpServer = (): McpServer => {
       );
     // The spec's own Zod object goes straight through: it is already the Standard Schema object the
     // SDK wants. Registering heterogeneous specs through one loop needed a handler cast under v1;
-    // v2's typing accepts ToolHandler directly, so the result stays checked against CallToolResult.
+    // v2's typing accepts the handler directly, so the result stays checked against CallToolResult.
     mcp.registerTool(
       spec.name,
       {

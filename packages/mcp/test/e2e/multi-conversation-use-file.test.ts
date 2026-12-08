@@ -1,6 +1,6 @@
 import { type ChildProcess, spawn } from 'node:child_process';
 import { once as onExit } from 'node:events';
-import { rmSync } from 'node:fs';
+import { existsSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { afterEach, describe, expect, it } from 'vitest';
@@ -82,17 +82,16 @@ class StdioMcpClient {
     );
   }
 
+  /** `meta`: the per-call `_meta` a multi-conversation host such as Antigravity sends. */
   async callTool(
     name: string,
     args: Record<string, unknown>,
-    conversationId?: string,
+    meta?: Record<string, string>,
   ): Promise<Record<string, unknown>> {
     const params: Record<string, unknown> = {
       name,
       arguments: args,
-      ...(conversationId === undefined
-        ? {}
-        : { _meta: { 'antigravity.google/conversation_id': conversationId } }),
+      ...(meta === undefined ? {} : { _meta: meta }),
     };
     const res = await this.send('tools/call', params);
     if (res.error !== undefined) {
@@ -122,7 +121,13 @@ class StdioMcpClient {
   }
 }
 
-describe('e2e per-conversation use_file isolation', () => {
+/** What Antigravity puts on a tools/call: the caller's own conversation, and the top-level one. */
+const antigravity = (conversation: string, root: string): Record<string, string> => ({
+  'antigravity.google/conversation_id': conversation,
+  'antigravity.google/root_conversation_id': root,
+});
+
+describe.skipIf(!existsSync(DIST_ENTRY))('e2e per-conversation use_file isolation', () => {
   const sockets: WebSocket[] = [];
   const clients: StdioMcpClient[] = [];
 
@@ -162,20 +167,32 @@ describe('e2e per-conversation use_file isolation', () => {
     );
 
     const [bindAlpha, bindBeta] = await Promise.all([
-      server.callTool('use_file', { fileName: 'Alpha Design' }, 'conv-alpha'),
-      server.callTool('use_file', { fileName: 'Beta Design' }, 'conv-beta'),
+      server.callTool(
+        'use_file',
+        { fileName: 'Alpha Design' },
+        antigravity('conv-alpha', 'conv-alpha'),
+      ),
+      server.callTool(
+        'use_file',
+        { fileName: 'Beta Design' },
+        antigravity('conv-beta', 'conv-beta'),
+      ),
     ]);
 
     expect(bindAlpha.bound).toEqual({ sessionId: 'sess-alpha', fileName: 'Alpha Design' });
     expect(bindBeta.bound).toEqual({ sessionId: 'sess-beta', fileName: 'Beta Design' });
 
-    const [pagesAlpha, pagesBeta, listAlpha, listBeta, listDefault] = await Promise.all([
-      server.callTool('get_pages', {}, 'conv-alpha'),
-      server.callTool('get_pages', {}, 'conv-beta'),
-      server.callTool('list_files', {}, 'conv-alpha'),
-      server.callTool('list_files', {}, 'conv-beta'),
-      server.callTool('list_files', {}),
-    ]);
+    const [pagesAlpha, pagesBeta, pagesAlphaSub, listAlpha, listBeta, listAlphaSub, listDefault] =
+      await Promise.all([
+        server.callTool('get_pages', {}, antigravity('conv-alpha', 'conv-alpha')),
+        server.callTool('get_pages', {}, antigravity('conv-beta', 'conv-beta')),
+        // A subagent calls with its own conversation id under its parent's root.
+        server.callTool('get_pages', {}, antigravity('conv-alpha-sub', 'conv-alpha')),
+        server.callTool('list_files', {}, antigravity('conv-alpha', 'conv-alpha')),
+        server.callTool('list_files', {}, antigravity('conv-beta', 'conv-beta')),
+        server.callTool('list_files', {}, antigravity('conv-alpha-sub', 'conv-alpha')),
+        server.callTool('list_files', {}),
+      ]);
 
     expect((pagesAlpha.pages as { name: string }[]).map(p => p.name)).toEqual([
       'Alpha Cover',
@@ -185,6 +202,10 @@ describe('e2e per-conversation use_file isolation', () => {
       'Beta Cover',
       'Beta Tokens',
     ]);
+    expect((pagesAlphaSub.pages as { name: string }[]).map(p => p.name)).toEqual([
+      'Alpha Cover',
+      'Alpha Screens',
+    ]);
 
     const boundIds = (listRes: Record<string, unknown>): string[] =>
       (listRes.files as { sessionId: string; bound: boolean }[])
@@ -193,6 +214,7 @@ describe('e2e per-conversation use_file isolation', () => {
 
     expect(boundIds(listAlpha)).toEqual(['sess-alpha']);
     expect(boundIds(listBeta)).toEqual(['sess-beta']);
+    expect(boundIds(listAlphaSub)).toEqual(['sess-alpha']);
     expect(boundIds(listDefault)).toEqual([]);
   }, 30_000);
 });
