@@ -1338,6 +1338,62 @@ describe('serializeFlat — layout sizing / constraints / clipsContent', () => {
     expect(out.layoutSizingHorizontal).toBeUndefined();
   });
 
+  it.each(['HORIZONTAL', 'VERTICAL', 'GRID'])(
+    "reads a %s frame's own sizing where its parent has no auto layout, beside its constraints",
+    layoutMode => {
+      // A component sized by its label is HUG; read without it, it looked pinned to its width.
+      for (const parent of [null, { id: '0:1', type: 'PAGE' }, { id: '1:1', layoutMode: 'NONE' }]) {
+        const out = serializeFlatSync(
+          fake({
+            parent,
+            layoutMode,
+            layoutSizingHorizontal: 'HUG',
+            layoutSizingVertical: 'FIXED',
+            layoutGrow: 1,
+            layoutAlign: 'STRETCH',
+            constraints: { horizontal: 'MIN', vertical: 'MIN' },
+          }),
+        );
+        expect(out.layoutSizingHorizontal).toBe('HUG');
+        expect(out.layoutSizingVertical).toBe('FIXED');
+        expect(out.constraints).toEqual({ horizontal: 'MIN', vertical: 'MIN' });
+        // Only the sizing is the frame's own: grow and align place a child in its parent's flow.
+        expect(out.layoutGrow).toBeUndefined();
+        expect(out.layoutAlign).toBeUndefined();
+      }
+    },
+  );
+
+  it('reads no sizing for a node without auto layout outside an auto-layout parent', () => {
+    // Figma reports FIXED there, which says nothing a width / height does not.
+    const out = serializeFlatSync(
+      fake({
+        layoutMode: 'NONE',
+        layoutSizingHorizontal: 'FIXED',
+        layoutSizingVertical: 'FIXED',
+        constraints: { horizontal: 'MIN', vertical: 'MIN' },
+      }),
+    );
+    expect(out.layoutSizingHorizontal).toBeUndefined();
+    expect(out.layoutSizingVertical).toBeUndefined();
+    expect(out.constraints).toEqual({ horizontal: 'MIN', vertical: 'MIN' });
+  });
+
+  it('reads an auto-layout frame inside an auto-layout parent as a child, without constraints', () => {
+    const out = serializeFlatSync(
+      fake({
+        parent: { id: '1:1', layoutMode: 'VERTICAL' },
+        layoutMode: 'HORIZONTAL',
+        layoutSizingHorizontal: 'FILL',
+        layoutSizingVertical: 'HUG',
+        constraints: { horizontal: 'MIN', vertical: 'MIN' },
+      }),
+    );
+    expect(out.layoutSizingHorizontal).toBe('FILL');
+    expect(out.layoutSizingVertical).toBe('HUG');
+    expect(out.constraints).toBeUndefined();
+  });
+
   it('serializes clipsContent', () => {
     expect(serializeFlatSync(fake({ clipsContent: true })).clipsContent).toBe(true);
   });

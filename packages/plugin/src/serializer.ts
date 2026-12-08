@@ -814,22 +814,30 @@ const enrichWithMixins = (
       }
     }
   }
-  if ('layoutMode' in node) {
-    const mode = (node as { layoutMode: 'NONE' | 'HORIZONTAL' | 'VERTICAL' | 'GRID' }).layoutMode;
-    if (mode !== 'NONE') out.layout = serializeAutoLayout(node, mode);
-  }
+  const ownLayoutMode =
+    'layoutMode' in node
+      ? (node as { layoutMode: 'NONE' | 'HORIZONTAL' | 'VERTICAL' | 'GRID' }).layoutMode
+      : 'NONE';
+  if (ownLayoutMode !== 'NONE') out.layout = serializeAutoLayout(node, ownLayoutMode);
 
   // How the node sizes/positions in its parent (only valid for auto-layout children); otherwise
-  // fall back to absolute-positioning constraints.
+  // fall back to absolute-positioning constraints. An auto-layout frame outside an auto-layout
+  // parent — a component, a frame on the page or in a plain frame, group or section — still sizes
+  // itself, HUG or FIXED on each axis (Figma's own "applicable on auto-layout frames, their
+  // children"; measured). Without it a hugging component (a button sized by its label) reads the
+  // same as one pinned to its width.
   const hasParentLayout = parent !== null && 'layoutMode' in parent;
   const parentLayoutMode = hasParentLayout
     ? (parent as { layoutMode: unknown }).layoutMode
     : undefined;
-  if (hasParentLayout && parentLayoutMode !== 'NONE') {
+  const copySizing = (): void => {
     const sizingH = (node as { layoutSizingHorizontal?: unknown }).layoutSizingHorizontal;
     if (typeof sizingH === 'string') out.layoutSizingHorizontal = sizingH;
     const sizingV = (node as { layoutSizingVertical?: unknown }).layoutSizingVertical;
     if (typeof sizingV === 'string') out.layoutSizingVertical = sizingV;
+  };
+  if (hasParentLayout && parentLayoutMode !== 'NONE') {
+    copySizing();
     const grow = (node as { layoutGrow?: unknown }).layoutGrow;
     if (typeof grow === 'number' && grow !== 0) out.layoutGrow = grow;
     const align = (node as { layoutAlign?: unknown }).layoutAlign;
@@ -844,13 +852,16 @@ const enrichWithMixins = (
       const gc = serializeGridChild(node, flowed);
       if (gc !== undefined) out.gridChild = gc;
     }
-  } else if ('constraints' in node) {
-    const c = (node as { constraints?: unknown }).constraints;
-    if (typeof c === 'object' && c !== null && 'horizontal' in c && 'vertical' in c) {
-      out.constraints = {
-        horizontal: String((c as { horizontal: unknown }).horizontal),
-        vertical: String((c as { vertical: unknown }).vertical),
-      };
+  } else {
+    if (ownLayoutMode !== 'NONE') copySizing();
+    if ('constraints' in node) {
+      const c = (node as { constraints?: unknown }).constraints;
+      if (typeof c === 'object' && c !== null && 'horizontal' in c && 'vertical' in c) {
+        out.constraints = {
+          horizontal: String((c as { horizontal: unknown }).horizontal),
+          vertical: String((c as { vertical: unknown }).vertical),
+        };
+      }
     }
   }
 

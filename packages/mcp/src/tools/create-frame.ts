@@ -22,7 +22,8 @@ export const createFrameTool: ToolSpec = {
     'whatever its children: pass layoutSizingVertical HUG to fit it to them (layoutSizingHorizontal ' +
     'HUG for the width of a VERTICAL stack). A width or height you pass stays FIXED on its axis ' +
     'unless that axis’s layoutSizing* says otherwise. For a canvas-level grouping container use ' +
-    'create_section instead. Returns { ok, nodeId, name, type }.',
+    'create_section instead. Returns { ok, nodeId, name, type, adjusted? } — adjusted names what ' +
+    'Figma changed beyond the call (a GRID made to hug turns its FLEX tracks into HUG).',
   inputSchema: z.object({
     parentId: z
       .string()
