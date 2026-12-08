@@ -446,7 +446,9 @@ the obvious ones. These are ordered by how easily they're silently dropped.
   count, and with three items more it still matches where `1fr` rows in the fixed height squeezed every
   row. Absent, placement is `MANUAL` and the row count fixed. A node's own `layoutSizingHorizontal`/`Vertical` (`FILL`→`flex-1`/stretch,
   `HUG`→fit-content, `FIXED`→explicit) + `layoutGrow` + `layoutAlign` decide how it fills its parent.
-  A `FIXED` size is real intent, not the measured content size — emit it, don't let the element
+  An auto-layout frame whose parent has no auto layout — a component, a frame on the page — carries
+  the two sizing fields as well (`HUG` or `FIXED`, never `FILL`): a `HUG` component sizes to its
+  content, so don't pin it to the width it happens to measure. A `FIXED` size is real intent, not the measured content size — emit it, don't let the element
   collapse to its content (e.g. a shadcn `Button` defaults to content width; a `FIXED` 220px button
   needs the width pinned or it comes out too narrow).
 - **Min/max size bounds — explicit responsive constraints, never infer when present.** A node may

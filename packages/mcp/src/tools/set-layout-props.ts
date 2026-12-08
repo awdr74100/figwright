@@ -24,7 +24,9 @@ export const setLayoutPropsTool: ToolSpec = {
     'text, Figma keeps one truncation limit — a maxLines line clamp or a maxHeight — so maxHeight ' +
     'replaces a line clamp, and a FIXED or FILL height makes a fixed box, which truncates at its ' +
     'edge and shows no line count; the write still lands, and a maxLines it cleared is named in ' +
-    'adjusted. Any field may be omitted to leave it unchanged. Returns { ok, nodeId, adjusted? }.',
+    'adjusted. A grid set to HUG on an axis has its FLEX tracks there (fr) turned into HUG (auto) by ' +
+    'Figma, which FIXED or FILL does not undo; adjusted names them. Any field may be omitted to ' +
+    'leave it unchanged. Returns { ok, nodeId, adjusted? }.',
   inputSchema: z.object({
     nodeId: z.string().describe('Node id — a frame-like container, or an auto-layout child'),
     clipsContent: z.boolean().optional().describe('Clip children to the container bounds'),

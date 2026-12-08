@@ -1,4 +1,4 @@
-import type { CreateResult } from '@figwright/shared';
+import type { CreateFrameResult, CreateResult } from '@figwright/shared';
 import { describe, expect, it, vi } from 'vitest';
 
 import { createCreateFrameHandler } from '../../src/handlers/create-frame.js';
@@ -81,5 +81,35 @@ describe('create_frame handler', () => {
     );
     await expect(handler({ parentId: '9:9' })).rejects.toThrow(/parent/);
     expect(frame.remove).toHaveBeenCalled();
+  });
+
+  // A grid made to hug turns its FLEX tracks into HUG (measured); set_layout_props names them, and
+  // create_frame used to drop that on the floor.
+  it('passes on what the sizing step adjusted', async () => {
+    const frame = makeFrame();
+    let columns = ['FLEX', 'FLEX'];
+    let sizing = 'FIXED';
+    Object.assign(frame, {
+      layoutMode: 'GRID',
+      layoutAlign: 'INHERIT',
+      layoutGrow: 0,
+      layoutPositioning: 'AUTO',
+    });
+    Object.defineProperties(frame, {
+      gridColumnSizes: { get: () => columns.map(type => ({ type, value: 1 })) },
+      layoutSizingHorizontal: {
+        get: () => sizing,
+        set: (v: string) => {
+          sizing = v;
+          if (v === 'HUG') columns = columns.map(t => (t === 'FLEX' ? 'HUG' : t));
+        },
+      },
+    });
+    const handler = createCreateFrameHandler(
+      fakeFigma(frame, { appendChild: vi.fn<(n: unknown) => void>() }, { '2:1': frame }),
+    );
+    const result = (await handler({ layoutSizingHorizontal: 'HUG' })) as CreateFrameResult;
+    expect(result.adjusted).toMatch(/FLEX columns 0, 1 \(from 0\) into HUG/);
+    expect(result).toMatchObject({ ok: true, nodeId: '2:1', type: 'FRAME' });
   });
 });

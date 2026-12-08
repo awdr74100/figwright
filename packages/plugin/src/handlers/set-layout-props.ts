@@ -1,9 +1,76 @@
 import type { LayoutPropsResult } from '@figwright/shared';
 
 import type { SandboxToolHandler } from '../dispatcher.js';
+import { readTracks, TRACKS_UNREAD } from '../grid-tracks.js';
 import { clearedMaxLines } from './text-limit.js';
 
 type SizingAxis = 'layoutSizingHorizontal' | 'layoutSizingVertical';
+
+/** The tracks a grid's sizing on each axis governs: its width the columns, its height the rows. */
+export const GRID_TRACKS_OF = {
+  layoutSizingHorizontal: 'gridColumnSizes',
+  layoutSizingVertical: 'gridRowSizes',
+} as const;
+
+/**
+ * One axis's track types, or undefined when they could not be read — this plugin session out of
+ * callback ids, or any other error. The read only feeds `adjusted`, so it can never fail a write
+ * that applies without it.
+ */
+const trackTypes = (grid: object, axis: SizingAxis): string[] | undefined => {
+  try {
+    const read = readTracks(() =>
+      ((grid as Record<string, unknown>)[GRID_TRACKS_OF[axis]] as readonly { type: string }[]).map(
+        track => track.type,
+      ),
+    );
+    return read === TRACKS_UNREAD ? undefined : read;
+  } catch {
+    return undefined;
+  }
+};
+
+/**
+ * A grid that hugs an axis has no free space to share out, so Figma turns that axis's FLEX tracks
+ * (fractions, `1fr`) into HUG ones (`auto`) the moment the axis goes HUG — the other axis, and
+ * FIXED and HUG tracks, are left as they were — and putting the axis back to FIXED or FILL does not
+ * turn them back (all measured). The write asked only for the sizing, so name the tracks it
+ * changed. Read only on a grid set to HUG, and only the tracks of that axis: each read spends this
+ * plugin session's callback ids (grid-tracks.ts).
+ */
+const flexTracksBefore = (
+  node: object,
+  p: Partial<Record<SizingAxis, unknown>>,
+): Map<SizingAxis, number[]> => {
+  const flex = new Map<SizingAxis, number[]>();
+  if ((node as { layoutMode?: unknown }).layoutMode !== 'GRID') return flex;
+  for (const axis of ['layoutSizingHorizontal', 'layoutSizingVertical'] as const) {
+    if (p[axis] !== 'HUG') continue;
+    const indexes = (trackTypes(node, axis) ?? []).flatMap((type, i) =>
+      type === 'FLEX' ? [i] : [],
+    );
+    if (indexes.length > 0) flex.set(axis, indexes);
+  }
+  return flex;
+};
+
+/** What became of the FLEX tracks `flexTracksBefore` found, once the sizing is written. */
+const hugConvertedTracks = (node: object, flex: Map<SizingAxis, number[]>): string[] =>
+  [...flex].flatMap(([axis, before]) => {
+    const after = trackTypes(node, axis);
+    const converted = after === undefined ? before : before.filter(i => after[i] === 'HUG');
+    if (converted.length === 0) return [];
+    const kind = axis === 'layoutSizingHorizontal' ? 'column' : 'row';
+    const tracks = `FLEX ${kind}${converted.length === 1 ? '' : 's'} ${converted.join(', ')} (from 0)`;
+    const why = 'a grid that hugs its content has no free space to share out';
+    return [
+      after === undefined
+        ? `the grid's ${tracks}, which Figma turns into HUG when the grid hugs (fr → auto), could ` +
+          'not be read back to confirm it'
+        : `Figma turned the grid's ${tracks} into HUG (fr → auto): ${why}, and setting FIXED or ` +
+          'FILL again does not turn them back',
+    ];
+  });
 
 const SIZE_BOUNDS = ['minWidth', 'maxWidth', 'minHeight', 'maxHeight'] as const;
 type SizeBound = (typeof SIZE_BOUNDS)[number];
@@ -103,8 +170,10 @@ export const createSetLayoutPropsHandler =
     }
     if (typeof p.layoutGrow === 'number') n.layoutGrow = p.layoutGrow;
     if (typeof p.layoutPositioning === 'string') n.layoutPositioning = p.layoutPositioning;
+    const flex = flexTracksBefore(node, p);
     setSizing(n, 'layoutSizingHorizontal', p.layoutSizingHorizontal, p.nodeId);
     setSizing(n, 'layoutSizingVertical', p.layoutSizingVertical, p.nodeId);
+    const converted = hugConvertedTracks(node, flex);
 
     // Min/max size bounds (null clears). Figma throws outside the supported context (an
     // auto-layout frame or its direct child) — translate to an actionable message.
@@ -130,10 +199,11 @@ export const createSetLayoutPropsHandler =
       (node as { clipsContent: boolean }).clipsContent = p.clipsContent;
     }
     const cleared = node.type === 'TEXT' ? clearedMaxLines(node, maxLinesBefore) : undefined;
+    const adjusted = [...(cleared === undefined ? [] : [cleared]), ...converted].join('; ');
     const result: LayoutPropsResult = {
       ok: true,
       nodeId: node.id,
-      ...(cleared !== undefined && { adjusted: cleared }),
+      ...(adjusted !== '' && { adjusted }),
     };
     return result;
   };

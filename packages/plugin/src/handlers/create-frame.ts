@@ -1,4 +1,4 @@
-import type { CreateResult } from '@figwright/shared';
+import type { CreateFrameResult } from '@figwright/shared';
 
 import type { SandboxToolHandler } from '../dispatcher.js';
 import { applyCreateSize, readCreateSize } from './create-size.js';
@@ -34,8 +34,15 @@ export const createCreateFrameHandler =
       if (size.width !== undefined) props.layoutSizingHorizontal ??= 'FIXED';
       if (size.height !== undefined) props.layoutSizingVertical ??= 'FIXED';
     }
-    await applyInitialProps(figmaCtx, frame, props, 'create_frame');
+    // A grid made to hug turns its FLEX tracks into HUG, which set_layout_props names in adjusted.
+    const adjusted = await applyInitialProps(figmaCtx, frame, props, 'create_frame');
 
-    const result: CreateResult = { ok: true, nodeId: frame.id, name: frame.name, type: frame.type };
+    const result: CreateFrameResult = {
+      ok: true,
+      nodeId: frame.id,
+      name: frame.name,
+      type: frame.type,
+      ...(adjusted !== undefined && { adjusted }),
+    };
     return result;
   };

@@ -1,6 +1,7 @@
 import type { LayoutPropsResult, MutateResult } from '@figwright/shared';
 import { describe, expect, it } from 'vitest';
 
+import { resetGridTrackReadsForTests } from '../../src/grid-tracks.js';
 import { createSetLayoutPropsHandler } from '../../src/handlers/set-layout-props.js';
 
 const fakeFigma = (lookup: Record<string, unknown>): typeof figma =>
@@ -236,6 +237,196 @@ describe('set_layout_props handler', () => {
       const { text, result } = await run(args);
       expect(text.maxLines).toBe(2);
       expect(result).toEqual({ ok: true, nodeId: '1:5' });
+    });
+  });
+
+  /**
+   * A grid as Figma behaves (measured): HUG on an axis turns that axis's FLEX tracks into HUG and
+   * leaves FIXED / HUG ones and the other axis alone; FIXED / FILL change no track. Each read of a
+   * track list is counted, since every read spends the plugin session's callback ids.
+   */
+  const fakeGrid = (columns: string[], rows: string[] = ['FLEX', 'FLEX']) => {
+    const reads = { gridColumnSizes: 0, gridRowSizes: 0 };
+    const tracks = { gridColumnSizes: columns, gridRowSizes: rows };
+    const grid = {
+      id: '2:1',
+      layoutMode: 'GRID',
+      layoutAlign: 'INHERIT',
+      layoutGrow: 0,
+      layoutPositioning: 'AUTO',
+      sizing: { layoutSizingHorizontal: 'FIXED', layoutSizingVertical: 'FIXED' },
+      reads,
+      tracks,
+      /** Which reads, counted from 1 across both axes, fail as the spent runtime does. */
+      failingReads: [] as number[],
+      /** Which reads fail with an error that is not the spent runtime's. */
+      brokenReads: [] as number[],
+    };
+    let readCount = 0;
+    for (const key of ['gridColumnSizes', 'gridRowSizes'] as const) {
+      Object.defineProperty(grid, key, {
+        get: () => {
+          reads[key] += 1;
+          readCount += 1;
+          if (grid.failingReads.includes(readCount)) {
+            throw new Error('in <unknown>: Attempted to invoke callback with invalid id -32761');
+          }
+          if (grid.brokenReads.includes(readCount)) throw new Error('some other read failure');
+          return tracks[key].map(type => ({ type, value: type === 'FIXED' ? 40 : 1 }));
+        },
+      });
+    }
+    for (const [axis, key] of [
+      ['layoutSizingHorizontal', 'gridColumnSizes'],
+      ['layoutSizingVertical', 'gridRowSizes'],
+    ] as const) {
+      Object.defineProperty(grid, axis, {
+        configurable: true,
+        get: () => grid.sizing[axis],
+        set: (value: string) => {
+          grid.sizing[axis] = value;
+          if (value === 'HUG') tracks[key] = tracks[key].map(t => (t === 'FLEX' ? 'HUG' : t));
+        },
+      });
+    }
+    return grid;
+  };
+
+  describe('a grid set to HUG', () => {
+    it('names the FLEX tracks of that axis Figma turned into HUG, and reads no other axis', async () => {
+      resetGridTrackReadsForTests();
+      const grid = fakeGrid(['FIXED', 'FLEX', 'HUG', 'FLEX']);
+      const result = (await createSetLayoutPropsHandler(fakeFigma({ '2:1': grid }))({
+        nodeId: '2:1',
+        layoutSizingHorizontal: 'HUG',
+      })) as LayoutPropsResult;
+
+      expect(grid.tracks.gridColumnSizes).toEqual(['FIXED', 'HUG', 'HUG', 'HUG']);
+      expect(result.adjusted).toMatch(/FLEX columns 1, 3 \(from 0\) into HUG \(fr → auto\)/);
+      expect(result.adjusted).toMatch(/FIXED or FILL again does not turn them back/);
+      expect(grid.reads).toEqual({ gridColumnSizes: 2, gridRowSizes: 0 });
+    });
+
+    it('names each axis set to HUG', async () => {
+      resetGridTrackReadsForTests();
+      const grid = fakeGrid(['FLEX'], ['FIXED', 'FLEX']);
+      const result = (await createSetLayoutPropsHandler(fakeFigma({ '2:1': grid }))({
+        nodeId: '2:1',
+        layoutSizingHorizontal: 'HUG',
+        layoutSizingVertical: 'HUG',
+      })) as LayoutPropsResult;
+
+      expect(result.adjusted).toBe(
+        "Figma turned the grid's FLEX column 0 (from 0) into HUG (fr → auto): a grid that hugs " +
+          'its content has no free space to share out, and setting FIXED or FILL again does not ' +
+          "turn them back; Figma turned the grid's FLEX row 1 (from 0) into HUG (fr → auto): a " +
+          'grid that hugs its content has no free space to share out, and setting FIXED or FILL ' +
+          'again does not turn them back',
+      );
+    });
+
+    it('says nothing, and reads that axis once, when it has no FLEX track to turn', async () => {
+      resetGridTrackReadsForTests();
+      const grid = fakeGrid(['FIXED', 'HUG']);
+      const result = await createSetLayoutPropsHandler(fakeFigma({ '2:1': grid }))({
+        nodeId: '2:1',
+        layoutSizingHorizontal: 'HUG',
+      });
+      expect(result).toEqual({ ok: true, nodeId: '2:1' });
+      expect(grid.reads).toEqual({ gridColumnSizes: 1, gridRowSizes: 0 });
+    });
+
+    it('names only the tracks Figma did turn, should a FLEX track survive the HUG', async () => {
+      resetGridTrackReadsForTests();
+      const grid = fakeGrid(['FLEX', 'FLEX']);
+      const sizing = Object.getOwnPropertyDescriptor(grid, 'layoutSizingHorizontal')!;
+      Object.defineProperty(grid, 'layoutSizingHorizontal', {
+        get: () => sizing.get!.call(grid),
+        set: (value: string) => {
+          sizing.set!.call(grid, value);
+          grid.tracks.gridColumnSizes = ['HUG', 'FLEX'];
+        },
+      });
+      const result = (await createSetLayoutPropsHandler(fakeFigma({ '2:1': grid }))({
+        nodeId: '2:1',
+        layoutSizingHorizontal: 'HUG',
+      })) as LayoutPropsResult;
+      expect(result.adjusted).toMatch(/FLEX column 0 \(from 0\) into HUG/);
+    });
+
+    it.each(['FIXED', 'FILL'])('reads no track for %s, which turns none', async value => {
+      resetGridTrackReadsForTests();
+      const grid = fakeGrid(['FLEX', 'FLEX']);
+      const result = await createSetLayoutPropsHandler(fakeFigma({ '2:1': grid }))({
+        nodeId: '2:1',
+        layoutSizingHorizontal: value,
+        layoutSizingVertical: value,
+      });
+      expect(result).toEqual({ ok: true, nodeId: '2:1' });
+      expect(grid.reads).toEqual({ gridColumnSizes: 0, gridRowSizes: 0 });
+    });
+
+    it('reads no track on a frame that is not a grid', async () => {
+      resetGridTrackReadsForTests();
+      const grid = fakeGrid(['FLEX']);
+      grid.layoutMode = 'HORIZONTAL';
+      const result = await createSetLayoutPropsHandler(fakeFigma({ '2:1': grid }))({
+        nodeId: '2:1',
+        layoutSizingHorizontal: 'HUG',
+      });
+      expect(result).toEqual({ ok: true, nodeId: '2:1' });
+      expect(grid.reads).toEqual({ gridColumnSizes: 0, gridRowSizes: 0 });
+    });
+
+    it('still applies the sizing, as before, where the session can no longer read tracks', async () => {
+      resetGridTrackReadsForTests();
+      const grid = fakeGrid(['FLEX']);
+      grid.failingReads = [1];
+      const result = await createSetLayoutPropsHandler(fakeFigma({ '2:1': grid }))({
+        nodeId: '2:1',
+        layoutSizingHorizontal: 'HUG',
+      });
+      expect(result).toEqual({ ok: true, nodeId: '2:1' });
+      expect(grid.sizing.layoutSizingHorizontal).toBe('HUG');
+      resetGridTrackReadsForTests();
+    });
+
+    it('says the FLEX tracks it found were not read back when the session runs out between', async () => {
+      resetGridTrackReadsForTests();
+      const grid = fakeGrid(['FLEX', 'FIXED']);
+      grid.failingReads = [2];
+      const result = (await createSetLayoutPropsHandler(fakeFigma({ '2:1': grid }))({
+        nodeId: '2:1',
+        layoutSizingHorizontal: 'HUG',
+      })) as LayoutPropsResult;
+      expect(result.adjusted).toBe(
+        "the grid's FLEX column 0 (from 0), which Figma turns into HUG when the grid hugs " +
+          '(fr → auto), could not be read back to confirm it',
+      );
+      resetGridTrackReadsForTests();
+    });
+
+    // main read no track, so no read may turn a write that applies into a failure.
+    it.each([
+      [1, undefined],
+      [
+        2,
+        "the grid's FLEX column 0 (from 0), which Figma turns into HUG when the grid hugs (fr → auto), could not be read back to confirm it",
+      ],
+    ])('applies the sizing whatever error read %i meets', async (broken, adjusted) => {
+      resetGridTrackReadsForTests();
+      const grid = fakeGrid(['FLEX']);
+      grid.brokenReads = [broken];
+      const result = await createSetLayoutPropsHandler(fakeFigma({ '2:1': grid }))({
+        nodeId: '2:1',
+        layoutSizingHorizontal: 'HUG',
+      });
+      expect(result).toEqual({
+        ok: true,
+        nodeId: '2:1',
+        ...(adjusted !== undefined && { adjusted }),
+      });
+      expect(grid.sizing.layoutSizingHorizontal).toBe('HUG');
     });
   });
 });

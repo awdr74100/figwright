@@ -45,6 +45,7 @@ import { createSetComponentDocumentationHandler } from '../../src/handlers/set-c
 import { createSetCornerRadiusHandler } from '../../src/handlers/set-corner-radius.js';
 import { createSetFillsHandler } from '../../src/handlers/set-fills.js';
 import { createSetInstancePropertiesHandler } from '../../src/handlers/set-instance-properties.js';
+import { createSetLayoutPropsHandler } from '../../src/handlers/set-layout-props.js';
 import { createSetOpacityHandler } from '../../src/handlers/set-opacity.js';
 import { createSetPositionHandler } from '../../src/handlers/set-position.js';
 import { createSetReactionsHandler } from '../../src/handlers/set-reactions.js';
@@ -2502,6 +2503,189 @@ describe('batch inverse for GRID placement modes', () => {
 });
 
 // ── Instances and text styles ────────────────────────────────────────────────
+
+// ── set_layout_props on a GRID ───────────────────────────────────────────────
+
+/**
+ * A GRID frame that sizes itself the way Figma was measured to: its width is primaryAxisSizingMode
+ * and its height counterAxisSizingMode; going AUTO (HUG) on an axis turns that axis's FLEX tracks
+ * into HUG and leaves FIXED / HUG ones and the other axis alone, and going back to FIXED turns no
+ * track back. Every track read and write is counted.
+ */
+const makeSizedGrid = (columns: string[], rows: string[]) => {
+  const { node, figmaCtx } = makeTree();
+  const page = node('P0', 'PAGE', null);
+  node('F', 'RECTANGLE', page, { fills: [] });
+  const grid = node('G', 'FRAME', page, {
+    layoutAlign: 'INHERIT',
+    layoutGrow: 0,
+    layoutPositioning: 'AUTO',
+    clipsContent: true,
+  });
+  const tracks = { gridColumnSizes: columns, gridRowSizes: rows };
+  const io = { reads: [] as string[], writes: [] as string[] };
+  const sizing = { pa: 'FIXED', ca: 'FIXED' };
+  let spent = false;
+  let broken = false;
+  const hug = (key: 'gridColumnSizes' | 'gridRowSizes') => {
+    tracks[key] = tracks[key].map(t => (t === 'FLEX' ? 'HUG' : t));
+  };
+  const modes = [
+    ['primaryAxisSizingMode', 'pa', 'gridColumnSizes'],
+    ['counterAxisSizingMode', 'ca', 'gridRowSizes'],
+  ] as const;
+  const props: Record<string, PropertyDescriptor> = {
+    layoutMode: { get: () => 'GRID', configurable: true },
+  };
+  for (const [mode, k, key] of modes) {
+    props[mode] = {
+      get: () => sizing[k],
+      set: (v: string) => {
+        sizing[k] = v;
+        if (v === 'AUTO') hug(key);
+      },
+    };
+  }
+  for (const [axis, mode] of [
+    ['layoutSizingHorizontal', 'primaryAxisSizingMode'],
+    ['layoutSizingVertical', 'counterAxisSizingMode'],
+  ] as const) {
+    props[axis] = {
+      get: () => (props[mode]!.get!() === 'AUTO' ? 'HUG' : 'FIXED'),
+      set: (v: string) => props[mode]!.set!(v === 'HUG' ? 'AUTO' : 'FIXED'),
+    };
+  }
+  for (const key of ['gridColumnSizes', 'gridRowSizes'] as const) {
+    props[key] = {
+      get: () => {
+        io.reads.push(key);
+        if (spent)
+          throw new Error('in <unknown>: Attempted to invoke callback with invalid id -32761');
+        if (broken) throw new Error('some other read failure');
+        return tracks[key].map(type => (type === 'HUG' ? { type, value: 1 } : { type, value: 40 }));
+      },
+      set: (v: { type: string; value?: number }[]) => {
+        io.writes.push(key);
+        // A written track that carries a value is taken as FIXED (measured), so a HUG goes back bare.
+        tracks[key] = v.map(t => (t.type === 'HUG' && t.value !== undefined ? 'FIXED' : t.type));
+      },
+    };
+  }
+  for (const [k, d] of Object.entries(props))
+    Object.defineProperty(grid, k, { ...d, enumerable: true });
+  const handler = createBatchHandler(figmaCtx, {
+    set_layout_props: createSetLayoutPropsHandler(figmaCtx),
+    set_fills: createSetFillsHandler(figmaCtx),
+  });
+  const state = () => ({ sizing: { ...sizing }, tracks: structuredClone(tracks) });
+  return {
+    handler,
+    state,
+    io,
+    node: grid,
+    spend: () => void (spent = true),
+    break: () => void (broken = true),
+  };
+};
+
+describe('batch inverse for set_layout_props on a GRID', () => {
+  const props = (params: Record<string, unknown>) => ({
+    tool: 'set_layout_props',
+    params: { nodeId: 'G', ...params },
+  });
+
+  // Measured live: on main the rollback put the sizing back and left the FLEX tracks HUG.
+  it('turns back the FLEX tracks a HUG turned into HUG', async () => {
+    resetGridTrackReadsForTests();
+    const grid = makeSizedGrid(['FIXED', 'FLEX', 'HUG'], ['FIXED', 'FLEX']);
+    const before = grid.state();
+    await expect(
+      grid.handler({ ops: [props({ layoutSizingHorizontal: 'HUG' }), FAIL] }),
+    ).rejects.toThrow(/rolled back 1 applied op\(s\): /);
+    expect(grid.state()).toEqual(before);
+    // Only the axis set to HUG is read, and only its tracks go back.
+    expect(new Set(grid.io.reads)).toEqual(new Set(['gridColumnSizes']));
+    expect(grid.io.writes).toEqual(['gridColumnSizes']);
+  });
+
+  it('turns back the tracks of both axes', async () => {
+    resetGridTrackReadsForTests();
+    const grid = makeSizedGrid(['FLEX', 'FLEX'], ['FLEX', 'FIXED']);
+    const before = grid.state();
+    await expect(
+      grid.handler({
+        ops: [props({ layoutSizingHorizontal: 'HUG', layoutSizingVertical: 'HUG' }), FAIL],
+      }),
+    ).rejects.toThrow(/rolled back 1 applied op\(s\): /);
+    expect(grid.state()).toEqual(before);
+  });
+
+  it('reads and writes no track for a sizing that turns none', async () => {
+    resetGridTrackReadsForTests();
+    const grid = makeSizedGrid(['FLEX'], ['FLEX']);
+    const before = grid.state();
+    await expect(
+      grid.handler({ ops: [props({ layoutSizingHorizontal: 'FIXED', layoutGrow: 1 }), FAIL] }),
+    ).rejects.toThrow(/rolled back 1 applied op\(s\): /);
+    expect(grid.state()).toEqual(before);
+    expect(grid.io).toEqual({ reads: [], writes: [] });
+  });
+
+  it('reads and writes no track on an auto-layout frame that is not a grid', async () => {
+    resetGridTrackReadsForTests();
+    const grid = makeSizedGrid(['FLEX'], ['FLEX']);
+    const before = grid.state();
+    Object.defineProperty(grid.node, 'layoutMode', { get: () => 'HORIZONTAL' });
+    await expect(
+      grid.handler({ ops: [props({ layoutSizingHorizontal: 'HUG' }), FAIL] }),
+    ).rejects.toThrow(/rolled back 1 applied op\(s\): /);
+    expect(grid.state().sizing).toEqual(before.sizing);
+    expect(grid.io).toEqual({ reads: [], writes: [] });
+  });
+
+  it('applies, and names the tracks Figma turned, when nothing fails', async () => {
+    resetGridTrackReadsForTests();
+    const grid = makeSizedGrid(['FLEX', 'FIXED'], ['FLEX']);
+    const result = (await grid.handler({
+      ops: [props({ layoutSizingHorizontal: 'HUG' })],
+    })) as BatchResult;
+    expect(grid.state().tracks.gridColumnSizes).toEqual(['HUG', 'FIXED']);
+    expect((result.results[0] as { adjusted?: string }).adjusted).toMatch(
+      /FLEX column 0 \(from 0\) into HUG/,
+    );
+  });
+
+  it('still applies when a track read fails otherwise, and says so without blaming the runtime', async () => {
+    resetGridTrackReadsForTests();
+    const grid = makeSizedGrid(['FLEX'], ['FLEX']);
+    grid.break();
+    const error = await Promise.resolve(
+      grid.handler({ ops: [props({ layoutSizingHorizontal: 'HUG' }), FAIL] }),
+    ).catch((e: unknown) => e);
+    expect(String(error)).toMatch(/rolled back 1 applied op\(s\) \(restored with residue: /);
+    expect(String(error)).toMatch(/gridColumnSizes of grid G not checked — they could not be read/);
+    expect(String(error)).not.toMatch(/reopen/);
+    expect(grid.state().sizing).toEqual({ pa: 'FIXED', ca: 'FIXED' });
+  });
+
+  it('still applies once the runtime has run out, and says the tracks went unchecked', async () => {
+    resetGridTrackReadsForTests();
+    try {
+      const grid = makeSizedGrid(['FLEX'], ['FLEX']);
+      grid.spend();
+      const error = await Promise.resolve(
+        grid.handler({ ops: [props({ layoutSizingHorizontal: 'HUG' }), FAIL] }),
+      ).catch((e: unknown) => e);
+      expect(String(error)).toMatch(/rolled back 1 applied op\(s\) \(restored with residue: /);
+      expect(String(error)).toMatch(/gridColumnSizes of grid G not checked/);
+      expect(String(error)).toMatch(/reopen the Figwright plugin/);
+      expect(grid.state().sizing).toEqual({ pa: 'FIXED', ca: 'FIXED' });
+      expect(grid.io.writes).toEqual([]);
+    } finally {
+      resetGridTrackReadsForTests();
+    }
+  });
+});
 
 describe('batch inverses for instances and text styles', () => {
   /**

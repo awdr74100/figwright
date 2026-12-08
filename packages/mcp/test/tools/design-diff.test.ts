@@ -375,6 +375,79 @@ describe('handleDesignDiff', () => {
       },
     );
 
+    // Up to v13 an auto-layout frame outside an auto-layout parent did not read its own sizing — only
+    // a child of one did, which carried no constraints (measured live: cutting the sizing off every
+    // node that has constraints gave back the v13 read, 90 of 90).
+    const sized = ({
+      own,
+      child = 'FILL',
+    }: {
+      own?: string;
+      child?: string;
+    }): GetDesignContextResult =>
+      ctx({
+        nodes: [
+          {
+            id: '1:1',
+            name: 'Card',
+            type: 'COMPONENT',
+            constraints: { horizontal: 'MIN', vertical: 'MIN' },
+            ...(own !== undefined && { layoutSizingHorizontal: own, layoutSizingVertical: 'HUG' }),
+            children: [
+              {
+                id: '1:2',
+                name: 'Title',
+                type: 'TEXT',
+                characters: 'Hello',
+                layoutSizingHorizontal: child,
+                layoutSizingVertical: 'HUG',
+              },
+            ],
+          },
+        ],
+      });
+    it.each([9, 10, 11, 12, 13])(
+      'v%i sees an auto-layout frame’s own sizing it could not hold as no change',
+      async version => {
+        await writeAt(version, sized({}));
+        currentCtx = sized({ own: 'HUG' });
+        const r = await diff();
+        expect(r.status).toBe('no-changes');
+        expect(r.baselineCapturedAt).toBe(`v${version}`);
+      },
+    );
+
+    it('keeps an auto-layout child’s sizing in the compare against a v13 baseline — that was always read', async () => {
+      await writeAt(13, sized({}));
+      currentCtx = sized({ own: 'HUG', child: 'FIXED' });
+      const r = await diff();
+      expect(r.status).toBe('diff');
+      expect(changedFields(r)).toEqual([['layoutSizingHorizontal', 'FIXED']]);
+      expect(r.changes?.changed.map(c => c.id)).toEqual(['1:2']);
+    });
+
+    it('a current baseline sees a component go from hugging its content to a fixed width', async () => {
+      await writeAt(SNAPSHOT_FORMAT_VERSION, sized({ own: 'HUG' }));
+      currentCtx = sized({ own: 'FIXED' });
+      const r = await diff();
+      expect(r.status).toBe('diff');
+      expect(changedFields(r)).toEqual([['layoutSizingHorizontal', 'FIXED']]);
+      expect(r.changes?.changed.map(c => c.id)).toEqual(['1:1']);
+    });
+
+    it.each([9, 10, 11, 12, 13])(
+      'v%i captured through a newer plugin diffs the own sizing it holds',
+      async version => {
+        await writeAt(version, sized({ own: 'HUG' }));
+        currentCtx = sized({ own: 'HUG' });
+        expect((await diff()).status).toBe('no-changes');
+        currentCtx = sized({ own: 'FIXED' });
+        const r = await diff();
+        expect(r.status).toBe('diff');
+        expect(changedFields(r)).toEqual([['layoutSizingHorizontal', 'FIXED']]);
+      },
+    );
+
     it('v11 cuts both what 3D and what v13 added from a capture holding both', async () => {
       await writeAt(11, withoutFigJamFields());
       currentCtx = (() => {

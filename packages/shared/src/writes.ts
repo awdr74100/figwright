@@ -111,6 +111,15 @@ export const CreateResultSchema = z.object({
 export type CreateResult = z.infer<typeof CreateResultSchema>;
 
 /**
+ * Result of create_frame: what did not land as asked, or what Figma changed beyond it — a grid made
+ * to hug turns its FLEX tracks into HUG (set_layout_props' `adjusted`). Absent when nothing.
+ */
+export const CreateFrameResultSchema = CreateResultSchema.extend({
+  adjusted: z.string().optional(),
+});
+export type CreateFrameResult = z.infer<typeof CreateFrameResultSchema>;
+
+/**
  * Result of create_text: the size the text came out at. Unlike a frame's or a shape's, a text box's
  * size follows from its content, font and wrapping, so the caller cannot know it in advance.
  */

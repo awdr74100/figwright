@@ -10,6 +10,7 @@ import {
 import { readTracks, TRACKS_UNREAD } from '../grid-tracks.js';
 import { findMeasurement } from '../measurements.js';
 import { ownValue } from '../own-value.js';
+import { isRuntimeSpent } from '../runtime-ids.js';
 import {
   captureOverrideGuard,
   type InstanceGuard,
@@ -51,6 +52,7 @@ import {
   toPlainJson,
 } from './motion-shared.js';
 import { resolveDocumentedComponent } from './set-component-documentation.js';
+import { GRID_TRACKS_OF } from './set-layout-props.js';
 import {
   keyframeDepthOf,
   assertKeyframeDepthTarget,
@@ -1161,7 +1163,34 @@ interface GeometryState {
   geometry: GeometrySnapshot;
   bindings: BindingSnapshot;
   props: PropsSnapshot;
+  /** A grid's tracks this op's HUG can rewrite, by key; null where they could not be read. */
+  tracks?: Record<string, unknown>;
 }
+
+/**
+ * The tracks of each axis this op sets HUG on a grid: Figma turns that axis's FLEX tracks into HUG,
+ * and putting the sizing back does not turn them back (set-layout-props.ts), so the undo has to.
+ * Nothing is read for any other write, which leaves the tracks alone. Tracks this plugin session
+ * can no longer read are kept as null, and the undo reports them rather than the batch refusing a
+ * write that may never need undoing.
+ */
+const hugTracks = (node: BaseNode, params: unknown): Record<string, unknown> | undefined => {
+  if ((node as { layoutMode?: unknown }).layoutMode !== 'GRID') return undefined;
+  const tracks: Record<string, unknown> = {};
+  for (const axis of ['layoutSizingHorizontal', 'layoutSizingVertical'] as const) {
+    if ((params as Record<string, unknown> | null)?.[axis] !== 'HUG') continue;
+    const key = GRID_TRACKS_OF[axis];
+    // Any failure leaves them unread: the write itself never needed them.
+    let read: unknown = TRACKS_UNREAD;
+    try {
+      read = readTracks(() => toPlainJson((node as unknown as Bag)[key]));
+    } catch {
+      /* unread */
+    }
+    tracks[key] = read === TRACKS_UNREAD ? null : read;
+  }
+  return Object.keys(tracks).length > 0 ? tracks : undefined;
+};
 
 /** Set_layout_props writes sizing, grow/align, positioning and min/max — the box, whole. */
 const layoutPropsInverse: BatchInverse = {
@@ -1171,8 +1200,10 @@ const layoutPropsInverse: BatchInverse = {
     if (!('layoutAlign' in node)) {
       throw new Error(`batch/set_layout_props: node ${id} has no auto-layout child properties`);
     }
+    const tracks = hugTracks(node, params);
     const state: GeometryState = {
       id,
+      ...(tracks !== undefined && { tracks }),
       geometry: captureGeometry(node as SceneNode),
       props: await captureProps(figmaCtx, node, ['clipsContent']),
       bindings: await captureBindings(figmaCtx, node, [
@@ -1187,13 +1218,27 @@ const layoutPropsInverse: BatchInverse = {
     return state;
   },
   async undo(figmaCtx, _params, captured) {
-    const { id, geometry, bindings, props } = captured as GeometryState;
+    const { id, geometry, bindings, props, tracks } = captured as GeometryState;
     const node = await live(figmaCtx, id);
     if (node === null) return undefined;
     unbindAdded(node, bindings);
     restoreGeometry(node as SceneNode, geometry);
     await restoreProps(node, props);
+    // Once the sizing is back. Either order lands the same (measured): putting the sizing back
+    // turns no track, and Figma keeps a FLEX track written to an axis that still hugs.
+    const unchecked: string[] = [];
+    for (const [key, value] of Object.entries(tracks ?? {})) {
+      if (value === null) unchecked.push(key);
+      else writeGridProp(node as FrameNode, key, value, unchecked);
+    }
     rebind(node, bindings);
+    if (unchecked.length > 0) {
+      return isRuntimeSpent()
+        ? `${unchecked.join(' / ')} of grid ${id} not checked — this plugin session can no ` +
+            `longer read grid tracks, so they were left as they are. ${GRID_TRACKS_REOPEN}`
+        : `${unchecked.join(' / ')} of grid ${id} not checked — they could not be read, so ` +
+            'they were left as they are';
+    }
     return undefined;
   },
   touches: (_params, captured) => [(captured as GeometryState).id],
