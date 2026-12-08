@@ -294,7 +294,7 @@ const sessionDispatch =
     dispatchTool(ctx, toolName, args, { sessionId, perCallTimeoutMs });
 
 /**
- * Resolve this process's claimed session, asking the plugins for their file names only if the cheap
+ * Resolve this agent's claimed session, asking the plugins for their file names only if the cheap
  * check fails (see routing/target.ts's SessionSource).
  */
 const resolveTargetFor = async (ctx: DispatchContext): Promise<string | undefined> =>
@@ -304,7 +304,7 @@ const resolveTargetFor = async (ctx: DispatchContext): Promise<string | undefine
   );
 
 /**
- * Dispatch honouring this process's bound file target (routing/target.ts).
+ * Dispatch honouring this agent's bound file target (routing/target.ts).
  *
  * Unbound, this is `dispatchTool` unchanged — no extra round-trip, no behaviour change, which is
  * what keeps single-agent follow-the-foreground exactly as it was.

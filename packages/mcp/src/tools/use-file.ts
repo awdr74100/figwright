@@ -27,9 +27,10 @@ export const useFileTool: ToolSpec = {
     'is not in front silently reads and writes the wrong file. Pass fileName (refused when two ' +
     'open files share it) or sessionId (always unambiguous; take it from list_files). ' +
     'release: true drops the claim and goes back to following the foreground file. The claim lasts ' +
-    'for this server process only, so it never affects another agent, and it survives the user ' +
-    'closing and reopening the plugin panel (the file is re-found by name). Returns the claim plus ' +
-    'the same file list as list_files.',
+    'for this server process only — or, where one process serves several conversations ' +
+    '(Antigravity), for this conversation, its subagents included — so it never affects another ' +
+    'agent, and it survives the user closing and reopening the plugin panel (the file is re-found ' +
+    'by name). Returns the claim plus the same file list as list_files.',
   inputSchema: z.object({
     fileName: z
       .string()

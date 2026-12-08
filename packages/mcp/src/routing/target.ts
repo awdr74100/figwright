@@ -1,3 +1,5 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
+
 import { describeSessions, type PluginSessionInfo, sessionsMatchingFile } from './sessions.js';
 
 /**
@@ -14,7 +16,9 @@ import { describeSessions, type PluginSessionInfo, sessionsMatchingFile } from '
  * A target is per process, and there is one server process per MCP client, so binding one is how an
  * agent says "this one is mine" without taking the choice away from anyone else. Nothing is bound
  * by default: with a single plugin there is nothing to disambiguate, and follow-the-foreground
- * stays exactly as it was.
+ * stays exactly as it was. The one refinement is a host that names the conversation on every call
+ * and serves several conversations from one process: there the target is per conversation (see
+ * extractTargetScope).
  */
 export interface FileTarget {
   /**
@@ -65,17 +69,106 @@ export class FileTargetError extends Error {
   }
 }
 
-let target: FileTarget | null = null;
+/** The part of the SDK's per-call context this module reads. */
+interface TargetScopeContext {
+  mcpReq?: {
+    _meta?: Record<string, unknown>;
+  };
+}
 
-export const getFileTarget = (): FileTarget | null => target;
+/**
+ * The top-level conversation a tool call belongs to, as Antigravity names it on every `tools/call`
+ * (agy 1.4.4+). Antigravity can serve several conversations from one server process, and a
+ * module-level target would let one conversation's use_file redirect another's calls.
+ *
+ * It is the _root_ id and deliberately not `antigravity.google/conversation_id`: a subagent's calls
+ * carry the subagent's own conversation id, so keying on that would strip the claim from every
+ * subagent its parent delegates to and send their calls back to the foreground file — the failure
+ * use_file exists to prevent, and a regression for exactly the calls that are routed correctly when
+ * the claim is per process. The root id keeps the documented rule (everything inside one agent,
+ * subagents included, shares a claim) while two conversations stay apart. A host or version that
+ * sends no root id keeps the per-process claim it had before.
+ *
+ * Nothing transport-level is read: the stdio transport has no session id, and stdio is the only
+ * transport this server speaks.
+ */
+const ROOT_CONVERSATION_ID_META = 'antigravity.google/root_conversation_id';
+
+/**
+ * The claim of every call that names no conversation — the per-process claim, held exactly as it
+ * was before conversations were told apart. Kept out of the map below rather than under a reserved
+ * key, so no conversation id, whatever a host sends, can ever read or overwrite it.
+ */
+let processTarget: FileTarget | null = null;
+
+/**
+ * Claims of named conversations, least recently used first: a Map iterates in insertion order and
+ * every read re-inserts. A conversation never announces that it ended, so a host that stays up
+ * while conversation after conversation claims a file would otherwise grow this without bound. The
+ * cap only has to stay far above how many conversations can be live at once — a dropped claim sends
+ * that conversation back to the foreground file, with the ambiguity notice when more than one file
+ * is open — and each entry is two short strings, so a generous one costs nothing.
+ */
+const MAX_CONVERSATION_TARGETS = 512;
+const conversationTargets = new Map<string, FileTarget>();
+
+/** The conversation the current tool call belongs to; undefined when the host names none. */
+const conversationScope = new AsyncLocalStorage<string>();
+
+const readTarget = (conversation: string | undefined): FileTarget | null => {
+  if (conversation === undefined) return processTarget;
+  const existing = conversationTargets.get(conversation);
+  if (existing === undefined) return null;
+  conversationTargets.delete(conversation);
+  conversationTargets.set(conversation, existing);
+  return existing;
+};
+
+const writeTarget = (conversation: string | undefined, next: FileTarget | null): void => {
+  if (conversation === undefined) {
+    processTarget = next;
+    return;
+  }
+  conversationTargets.delete(conversation);
+  if (next === null) return;
+  conversationTargets.set(conversation, next);
+  for (const oldest of conversationTargets.keys()) {
+    if (conversationTargets.size <= MAX_CONVERSATION_TARGETS) break;
+    conversationTargets.delete(oldest);
+  }
+};
+
+const nonEmptyString = (value: unknown): string | undefined => {
+  if (typeof value !== 'string') return undefined;
+  const trimmed = value.trim();
+  return trimmed === '' ? undefined : trimmed;
+};
+
+/** The conversation a tool call names, or undefined to use the per-process claim. */
+export const extractTargetScope = (ctx: TargetScopeContext | undefined): string | undefined =>
+  // eslint-disable-next-line no-underscore-dangle -- `_meta` is the MCP protocol's own field name
+  nonEmptyString(ctx?.mcpReq?._meta?.[ROOT_CONVERSATION_ID_META]);
+
+/**
+ * Run one tool call as the given conversation, so every read and write of the target inside it —
+ * across awaits — reaches that conversation's claim. A call that names none is run explicitly
+ * outside every conversation, against the per-process claim, rather than as it is: whatever context
+ * it was dispatched from, it must not inherit another call's conversation.
+ */
+export const runWithTargetScope = <T>(conversation: string | undefined, fn: () => T): T => {
+  const named = nonEmptyString(conversation);
+  return named === undefined ? conversationScope.exit(fn) : conversationScope.run(named, fn);
+};
+
+export const getFileTarget = (): FileTarget | null => readTarget(conversationScope.getStore());
 
 export const clearFileTarget = (): void => {
-  target = null;
+  writeTarget(conversationScope.getStore(), null);
 };
 
 /** Test seam: restore module state between cases. */
 export const setFileTarget = (next: FileTarget | null): void => {
-  target = next;
+  writeTarget(conversationScope.getStore(), next);
 };
 
 export interface BindOutcome {
@@ -111,7 +204,8 @@ export const bindFileTarget = async (
         `no connected session ${request.sessionId}. Connected now: ${describeSessions(sessions)}`,
       );
     }
-    target = { sessionId: match.id, fileName: match.fileName };
+    const target = { sessionId: match.id, fileName: match.fileName };
+    writeTarget(conversationScope.getStore(), target);
     return { target, sessions };
   }
 
@@ -130,7 +224,8 @@ export const bindFileTarget = async (
       );
     }
     const only = matches[0] as PluginSessionInfo;
-    target = { sessionId: only.id, fileName: only.fileName };
+    const target = { sessionId: only.id, fileName: only.fileName };
+    writeTarget(conversationScope.getStore(), target);
     return { target, sessions };
   }
 
@@ -155,20 +250,29 @@ export const resolveFileTarget = async (
   connectedSessions: SessionSource,
   probeSessions: SessionSource,
 ): Promise<string | undefined> => {
-  if (target === null) return undefined;
+  // The claim is read again after every await, never carried across one: a use_file in the same
+  // conversation can land while this call waits, and the recovery below must not overwrite the
+  // claim it made with this call's stale copy.
+  const conversation = conversationScope.getStore();
+  if (readTarget(conversation) === null) return undefined;
 
   // Recognising the bound id needs no names, so the free source answers the common case.
-  if ((await connectedSessions()).some(s => s.id === target?.sessionId)) return target.sessionId;
+  const connected = await connectedSessions();
+  const claimed = readTarget(conversation);
+  if (claimed === null) return undefined;
+  if (connected.some(s => s.id === claimed.sessionId)) return claimed.sessionId;
 
   // Past here a name has to be matched, and the relay's cached names are unreliable — a session
   // that reconnected moments ago has none at all. Ask the plugins.
   const sessions = await probeSessions();
-  if (sessions.some(s => s.id === target?.sessionId)) return target.sessionId;
+  const current = readTarget(conversation);
+  if (current === null) return undefined;
+  if (sessions.some(s => s.id === current.sessionId)) return current.sessionId;
 
-  const bound = target.fileName;
+  const bound = current.fileName;
   if (bound === null) {
     throw new FileTargetError(
-      `the bound plugin session (${target.sessionId}) is gone and it never reported a file name, ` +
+      `the bound plugin session (${current.sessionId}) is gone and it never reported a file name, ` +
         `so it cannot be recovered. Connected now: ${describeSessions(sessions)}. ` +
         `Call use_file to pick one, or use_file({ release: true }) to follow the foreground file.`,
     );
@@ -177,7 +281,7 @@ export const resolveFileTarget = async (
   const matches = sessionsMatchingFile(sessions, bound);
   if (matches.length === 1) {
     const only = matches[0] as PluginSessionInfo;
-    target = { sessionId: only.id, fileName: only.fileName };
+    writeTarget(conversation, { sessionId: only.id, fileName: only.fileName });
     return only.id;
   }
 
