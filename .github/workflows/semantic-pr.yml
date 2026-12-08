@@ -4,12 +4,19 @@ name: Semantic PR
 # the PR title becomes the commit subject on main, so this is the gate that
 # keeps history consistent with the commit convention (CI lints commits at the
 # PR-title level, not per-commit).
+#
+# `pull_request`, not `pull_request_target`: GitHub blocks the latter on public
+# repositories by default since 2026-12-02, and every run failed at startup.
+# Nothing here needs what `pull_request_target` adds — the title comes from the
+# event payload and the token only has to read the PR, which a fork's
+# read-only token can do. A first-time contributor's run waits for approval,
+# as CI's does. The one thing given up: the workflow now comes from the PR's
+# branch, so a fork could edit it to pass its own title — the title is still
+# read once more when squash-merging, where it becomes the commit on main.
 on:
-  pull_request_target: # zizmor: ignore[dangerous-triggers] title-only check, no checkout (see below)
+  pull_request:
     types: [opened, edited, synchronize, reopened]
 
-# Only reads the PR title via the API — no checkout of PR code, so
-# pull_request_target is safe here.
 permissions:
   pull-requests: read
 
