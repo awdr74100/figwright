@@ -6,6 +6,8 @@
 
 import type { NodeMotion } from '@figwright/shared';
 
+import { checkVariableId } from './bindings.js';
+
 /** A node that exposes the Motion API. Every SceneNode does; PAGE / DOCUMENT do not. */
 export type MotionNode = BaseNode & MotionNodeMixin;
 
@@ -138,6 +140,9 @@ export const assertMotionAliases = async (
   input: { track?: unknown; config?: unknown },
 ): Promise<void> => {
   const sites = aliasSites(input);
+  // An alias without a variable id string used to be reported as bound to "variable undefined" or
+  // "variable [object Object]", which does not exist.
+  for (const { path, id } of sites) checkVariableId(id, `${path}'s id`, tool);
   const variables = await Promise.all(
     sites.map(({ id }) =>
       typeof id === 'string' ? figmaCtx.variables.getVariableByIdAsync(id) : null,

@@ -66,7 +66,7 @@ export const createUpdateTextStyleHandler =
       p.lineHeight !== undefined ||
       p.letterSpacing !== undefined ||
       typeof p.textWrapStyle === 'string' ||
-      p.boundVariables !== undefined
+      (p.boundVariables !== undefined && p.boundVariables !== null)
     ) {
       await figmaCtx.loadFontAsync(ts.fontName);
     }
@@ -74,7 +74,9 @@ export const createUpdateTextStyleHandler =
       p.lineHeight === undefined
         ? undefined
         : toFigmaLineHeight(p.lineHeight as SerializedLineHeight);
-    const bindings = p.boundVariables as TextStyleBindings | undefined;
+    // Null is no binding, as for a paint's or an effect's; it used to fail as "cannot convert to
+    // object".
+    const bindings = (p.boundVariables ?? undefined) as TextStyleBindings | undefined;
     const table =
       bindings === undefined
         ? undefined

@@ -583,3 +583,27 @@ describe('update_text_style handler', () => {
     expect(loaded).toEqual([]);
   });
 });
+
+// Main failed on boundVariables null as "cannot convert to object". Null is no binding, as for a
+// paint or an effect, so it neither binds nor asks for the font a binding would.
+describe('update_text_style with boundVariables null', () => {
+  it('describes the style and leaves its bindings and fonts alone', async () => {
+    const style: Record<string, unknown> = {
+      id: 'S:0',
+      type: 'TEXT',
+      name: 'Body',
+      description: 'd',
+      fontName: { family: 'Inter', style: 'Regular' },
+      fontSize: 12,
+    };
+    const { figma: f, loaded, bound } = fakeFigma(style);
+    await createUpdateTextStyleHandler(f)({
+      styleId: 'S:0',
+      description: 'changed',
+      boundVariables: null,
+    });
+    expect(style.description).toBe('changed');
+    expect(bound).toEqual([]);
+    expect(loaded).toEqual([]);
+  });
+});

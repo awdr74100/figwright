@@ -374,3 +374,57 @@ describe('set_text_range on text set along a path', () => {
     expect(text.setRangeFontSize).not.toHaveBeenCalled();
   });
 });
+
+// Measured on main: an id that was not a string was taken as null — the run came back unbound and
+// the call answered ok.
+describe('set_text_range with a binding that is not a variable id', () => {
+  it.each([
+    ["Figma's alias object", { type: 'VARIABLE_ALIAS', id: 'V:1' }],
+    ['a number', 5],
+    ['a boolean', true],
+    ['a one-element array', ['V:1']],
+  ])('refuses %s before writing anything', async (_, value) => {
+    const text = makeText();
+    await expect(
+      createSetTextRangeHandler(makeFigma(text, { 'V:1': { id: 'V:1' } }))({
+        nodeId: 'T:1',
+        ranges: [
+          { start: 0, end: 3, fontSize: 20 },
+          { start: 3, end: 6, boundVariables: { fontSize: value } },
+        ],
+      }),
+    ).rejects.toThrow(
+      "set_text_range: range 3–6's boundVariables.fontSize must be a variable id such as " +
+        '"VariableID:5:12", or null to unbind',
+    );
+    expect(text.setRangeFontSize).not.toHaveBeenCalled();
+    expect(text.setRangeBoundVariable).not.toHaveBeenCalled();
+  });
+
+  it('refuses boundVariables that is not an object', async () => {
+    const text = makeText();
+    await expect(
+      createSetTextRangeHandler(makeFigma(text))({
+        nodeId: 'T:1',
+        ranges: [{ start: 0, end: 3, boundVariables: 'V:1' }],
+      }),
+    ).rejects.toThrow(
+      'set_text_range: range 0–3\'s boundVariables must be an object of { field: variableId } — got "V:1"',
+    );
+  });
+
+  // Main failed on it as "cannot convert to object".
+  it('takes boundVariables null as no binding, and still unbinds a field set to null', async () => {
+    const text = makeText();
+    await createSetTextRangeHandler(makeFigma(text))({
+      nodeId: 'T:1',
+      ranges: [
+        { start: 0, end: 3, fontSize: 20, boundVariables: null },
+        { start: 3, end: 6, boundVariables: { fontSize: null } },
+      ],
+    });
+    expect(text.setRangeFontSize).toHaveBeenCalledWith(0, 3, 20);
+    expect(text.setRangeBoundVariable).toHaveBeenCalledOnce();
+    expect(text.setRangeBoundVariable).toHaveBeenCalledWith(3, 6, 'fontSize', null);
+  });
+});
