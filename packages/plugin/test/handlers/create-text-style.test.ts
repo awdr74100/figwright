@@ -343,3 +343,31 @@ describe('create_text_style handler', () => {
     expect(result.adjusted).toBe('documentationLinks were stored as ["https://a.com"]');
   });
 });
+
+describe('create_text_style with bindings that are not variable ids', () => {
+  // Measured on main: Figma failed inside setBoundVariable with "Expected node, got undefined".
+  it('refuses one before creating anything', async () => {
+    const f = fakeFigma();
+    await expect(
+      createCreateTextStyleHandler(f.figma)({
+        name: 'Heading/H1',
+        boundVariables: { fontSize: { type: 'VARIABLE_ALIAS', id: 'V:1' } },
+      }),
+    ).rejects.toThrow(
+      'create_text_style: boundVariables.fontSize must be a variable id such as "VariableID:5:12"',
+    );
+    expect(f.createTextStyle).not.toHaveBeenCalled();
+  });
+
+  // Main failed on it as "cannot convert to object".
+  it('takes boundVariables null as no binding', async () => {
+    const f = fakeFigma();
+    await createCreateTextStyleHandler(f.figma)({
+      name: 'Heading/H1',
+      fontName: { family: 'Inter', style: 'Bold' },
+      boundVariables: null,
+    });
+    expect(f.createTextStyle).toHaveBeenCalledOnce();
+    expect(f.bound).toEqual([]);
+  });
+});

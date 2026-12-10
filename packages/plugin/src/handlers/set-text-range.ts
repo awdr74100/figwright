@@ -2,7 +2,7 @@ import type { MutateResult, SerializedLineHeight, SerializedPaint } from '@figwr
 
 import type { SandboxToolHandler } from '../dispatcher.js';
 import { captureText, restoreText, type TextSnapshot, type TextSpan } from './batch-snapshot.js';
-import { toFigmaPaintsBound } from './bindings.js';
+import { checkedBindings, toFigmaPaintsBound } from './bindings.js';
 import { toFigmaFontName, toFigmaLineHeight } from './convert.js';
 import { putBackOnFailure } from './put-back.js';
 import { isTextLike, NOT_ON_A_PATH, unsupportedOnPath } from './text-like.js';
@@ -118,6 +118,9 @@ export const createSetTextRangeHandler =
           `set_text_range: range ${r.start}–${r.end} is out of bounds or empty (text length ${len})`,
         );
       }
+      // Each id a string, or null to unbind: anything else used to be taken as null, unbinding
+      // the run while answering ok (measured on main).
+      checkedBindings(r.boundVariables, `range ${r.start}–${r.end}'s `, 'set_text_range', true);
     }
 
     // Every range mutation needs the fonts it touches loaded. Load all fonts currently on the node
@@ -214,7 +217,7 @@ export const createSetTextRangeHandler =
             await text.setRangeTextStyleIdAsync(start, end, r.textStyleId);
           if (r.fillStyleId !== undefined)
             await text.setRangeFillStyleIdAsync(start, end, r.fillStyleId);
-          if (r.boundVariables !== undefined) {
+          if (r.boundVariables !== undefined && r.boundVariables !== null) {
             for (const [field, variableId] of Object.entries(r.boundVariables)) {
               let variable: Variable | null = null;
               if (typeof variableId === 'string') {

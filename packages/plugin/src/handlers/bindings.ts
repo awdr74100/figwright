@@ -28,13 +28,84 @@ const bindingsOf = (src: unknown): SerializedBindings | undefined => {
   return typeof raw === 'object' && raw !== null ? (raw as SerializedBindings) : undefined;
 };
 
+/** A value as an error shows it: as JSON, so an object reads as itself, not "[object Object]". */
+const shown = (value: unknown): string => {
+  if (value === undefined) return 'nothing';
+  try {
+    return JSON.stringify(value) ?? String(value);
+  } catch {
+    return String(value);
+  }
+};
+
 /**
- * Every variable id a serialized array references, in the order encountered. Read defensively (the
- * idiom serializer.ts uses in the other direction) because only some members of the paint union
- * declare `boundVariables` at all — an IMAGE or PATTERN paint has no bindable field.
+ * Check one binding's variable id before anything is looked up or written: a non-empty string, as
+ * the schema has it (`{ field: variableId }`) and as every read reports it. Anything else used to
+ * be looked up as it was (measured on main): Figma's own `{ type: 'VARIABLE_ALIAS', id }` failed as
+ * "variable [object Object] not found", a number as "variable 5", an empty id as "variable not
+ * found"; set_text_range took any of them as null and unbound the run while answering ok; a text
+ * style failed inside Figma with "Expected node, got undefined"; and a one-element array was looked
+ * up as its string and bound — by accident of coercion, which no other shape survives. `unbind`
+ * admits null, which set_text_range and the text styles take as "unbind this field".
  */
-const idsIn = (sources: readonly unknown[]): string[] =>
-  sources.flatMap(src => Object.values(bindingsOf(src) ?? {}));
+export const checkVariableId = (
+  value: unknown,
+  at: string,
+  where: string,
+  unbind = false,
+): void => {
+  if (typeof value === 'string' && value !== '') return;
+  if (unbind && value === null) return;
+  const alias =
+    typeof value === 'object' &&
+    value !== null &&
+    (value as { type?: unknown }).type === 'VARIABLE_ALIAS';
+  throw new TypeError(
+    `${where}: ${at} must be a variable id such as "VariableID:5:12"` +
+      `${unbind ? ', or null to unbind' : ''} — got ${shown(value)}` +
+      `${alias ? ' (pass the alias’s id on its own)' : ''}`,
+  );
+};
+
+/**
+ * A `boundVariables` record as given, checked. Absent or null means no binding — what an effect's
+ * and a layout grid's always meant; a paint's and a text run's used to fail on null as "cannot
+ * convert to object". Anything else must be an object of variable ids: a number used to be taken as
+ * no binding while answering ok, and a string was walked character by character as fields.
+ */
+export const checkedBindings = (
+  raw: unknown,
+  at: string,
+  where: string,
+  unbind = false,
+): Record<string, unknown> | undefined => {
+  if (raw === undefined || raw === null) return undefined;
+  if (typeof raw !== 'object' || Array.isArray(raw)) {
+    throw new TypeError(
+      `${where}: ${at}boundVariables must be an object of { field: variableId } — got ${shown(raw)}`,
+    );
+  }
+  for (const [field, id] of Object.entries(raw)) {
+    checkVariableId(id, `${at}boundVariables.${field}`, where, unbind);
+  }
+  return raw as Record<string, unknown>;
+};
+
+/**
+ * Every variable id a serialized array references, in the order encountered, each checked first.
+ * Read defensively because only some members of the paint union declare `boundVariables` at all —
+ * an IMAGE or PATTERN paint has no bindable field. `label` names an item in the error.
+ */
+const idsIn = (
+  sources: readonly unknown[],
+  where: string,
+  label: (i: number) => string,
+): string[] =>
+  sources.flatMap((src, i) =>
+    Object.values(
+      checkedBindings((src as { boundVariables?: unknown }).boundVariables, label(i), where) ?? {},
+    ),
+  ) as string[];
 
 /**
  * Resolve ids → Variables, failing loudly on the first that resolves to nothing. Figma does not do
@@ -93,16 +164,23 @@ export const toFigmaPaintsBound = async (
   paints: readonly SerializedPaint[],
   where: string,
 ): Promise<Paint[]> => {
-  const stopBindings = paints.flatMap(src =>
-    'gradientStops' in src ? idsIn(src.gradientStops) : [],
+  const stopBindings = paints.flatMap((src, i) =>
+    'gradientStops' in src
+      ? idsIn(src.gradientStops, where, j => `paint ${i}'s gradient stop ${j}'s `)
+      : [],
   );
-  const table = await resolveVariables(figmaCtx, [...idsIn(paints), ...stopBindings], where);
+  const table = await resolveVariables(
+    figmaCtx,
+    [...idsIn(paints, where, i => `paint ${i}'s `), ...stopBindings],
+    where,
+  );
 
   return paints.map(src => {
     const paint = toFigmaPaint(src, figmaCtx);
-    if (src.type === 'SOLID' && src.boundVariables !== undefined) {
+    const own = bindingsOf(src);
+    if (src.type === 'SOLID' && own !== undefined) {
       let bound = paint as SolidPaint;
-      for (const [field, id] of Object.entries(src.boundVariables)) {
+      for (const [field, id] of Object.entries(own)) {
         bound = figmaCtx.variables.setBoundVariableForPaint(
           bound,
           field as VariableBindablePaintField,
@@ -113,7 +191,7 @@ export const toFigmaPaintsBound = async (
     }
     if ('gradientStops' in src && 'gradientStops' in paint) {
       const stops = paint.gradientStops.map((stop, i) => {
-        const bindings = src.gradientStops[i]?.boundVariables;
+        const bindings = bindingsOf(src.gradientStops[i]);
         return bindings === undefined ? stop : boundStop(stop, bindings, table, where);
       });
       return { ...paint, gradientStops: stops } as GradientPaint;
@@ -128,7 +206,11 @@ export const toFigmaEffectsBound = async (
   effects: readonly SerializedEffect[],
   where: string,
 ): Promise<Effect[]> => {
-  const table = await resolveVariables(figmaCtx, idsIn(effects), where);
+  const table = await resolveVariables(
+    figmaCtx,
+    idsIn(effects, where, i => `effect ${i}'s `),
+    where,
+  );
   return effects.map(src => {
     let effect = toFigmaEffect(src, figmaCtx);
     for (const [field, id] of Object.entries(src.boundVariables ?? {})) {
@@ -150,7 +232,11 @@ export const toFigmaLayoutGridsBound = async (
   /** Receives one note per colour that could not be written as given. */
   adjusted?: string[],
 ): Promise<LayoutGrid[]> => {
-  const table = await resolveVariables(figmaCtx, idsIn(grids), where);
+  const table = await resolveVariables(
+    figmaCtx,
+    idsIn(grids, where, i => `grid ${i}'s `),
+    where,
+  );
   return grids.map((src, i) => {
     let grid = toFigmaLayoutGrid(src, figmaCtx, where, reason =>
       adjusted?.push(
@@ -184,12 +270,14 @@ export const resolveTextStyleBindings = async (
   figmaCtx: typeof figma,
   bindings: TextStyleBindings,
   where: string,
-): Promise<ReadonlyMap<string, Variable>> =>
-  resolveVariables(
+): Promise<ReadonlyMap<string, Variable>> => {
+  checkedBindings(bindings, '', where, true);
+  return resolveVariables(
     figmaCtx,
     Object.values(bindings).filter((id): id is string => typeof id === 'string'),
     where,
   );
+};
 
 /** Fields whose binding changes which font face the style resolves to. */
 const FONT_FIELDS = new Set(['fontFamily', 'fontStyle', 'fontWeight']);

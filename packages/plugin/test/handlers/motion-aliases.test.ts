@@ -178,3 +178,30 @@ describe('Motion variable aliases', () => {
     });
   });
 });
+
+// Measured on main: an alias without a variable id string was reported as bound to "variable
+// undefined" (or "[object Object]"), which does not exist.
+describe('a Motion alias without a variable id', () => {
+  it.each([
+    [
+      'a keyframe easing alias with no id',
+      'track',
+      trackParams({ type: 'VARIABLE_ALIAS' }),
+      'track.keyframes[1].easing\'s id must be a variable id such as "VariableID:5:12" — got nothing',
+    ],
+    [
+      'a delay alias with a numeric id',
+      'style',
+      styleParams({ delay: { type: 'VARIABLE_ALIAS', id: 5 } }),
+      'config.props.delay\'s id must be a variable id such as "VariableID:5:12" — got 5',
+    ],
+  ] as const)('refuses %s, naming it, before any mutation', async (_, kind, params, message) => {
+    const { figmaCtx, mutations } = makeFigma();
+    const handler =
+      kind === 'track'
+        ? createApplyManualKeyframeTrackHandler(figmaCtx)
+        : createApplyAnimationStyleHandler(figmaCtx);
+    await expect(Promise.resolve(handler(params))).rejects.toThrow(message);
+    for (const mutation of mutations) expect(mutation).not.toHaveBeenCalled();
+  });
+});

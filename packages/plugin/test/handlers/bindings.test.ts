@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 
 import {
+  resolveTextStyleBindings,
   toFigmaEffectsBound,
   toFigmaLayoutGridsBound,
   toFigmaPaintsBound,
@@ -282,6 +283,111 @@ describe('toFigmaLayoutGridsBound', () => {
       expect.objectContaining({ pattern: 'GRID' }),
       'sectionSize',
       expect.anything(),
+    );
+  });
+});
+
+// Measured on main: a binding value that is not a variable id was looked up as it was — Figma's own
+// alias object failed as "variable [object Object] not found", a number as "variable 5", an empty
+// id as "variable  not found" — and a one-element array was looked up as its string and bound.
+describe('a binding that is not a variable id', () => {
+  const ID = 'such as "VariableID:5:12" — got';
+  it.each([
+    [
+      "Figma's alias object",
+      { type: 'VARIABLE_ALIAS', id: 'V:1' },
+      `${ID} {"type":"VARIABLE_ALIAS","id":"V:1"} (pass the alias’s id on its own)`,
+    ],
+    ['a number', 5, `${ID} 5`],
+    ['a boolean', true, `${ID} true`],
+    ['a one-element array', ['V:1'], `${ID} ["V:1"]`],
+    ['an empty string', '', `${ID} ""`],
+    ['null', null, `${ID} null`],
+  ])('refuses %s before looking anything up', async (_, value, got) => {
+    const ctx = fakeFigma({ 'V:1': VAR('V:1') });
+    await expect(
+      toFigmaPaintsBound(ctx, [solid({ boundVariables: { color: value } })] as never, 'set_fills'),
+    ).rejects.toThrow(`set_fills: paint 0's boundVariables.color must be a variable id ${got}`);
+    expect(ctx.variables.getVariableByIdAsync).not.toHaveBeenCalled();
+    expect(ctx.variables.setBoundVariableForPaint).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['a number', 7, '7'],
+    ['a string', 'V:1', '"V:1"'],
+    ['an array', ['V:1'], '["V:1"]'],
+  ])('refuses boundVariables that is %s, not an object', async (_, value, got) => {
+    const ctx = fakeFigma({ 'V:1': VAR('V:1') });
+    await expect(
+      toFigmaPaintsBound(ctx, [solid({ boundVariables: value })] as never, 'set_fills'),
+    ).rejects.toThrow(
+      `set_fills: paint 0's boundVariables must be an object of { field: variableId } — got ${got}`,
+    );
+  });
+
+  // Main took null as no binding on an effect and a grid, and failed on it for a paint.
+  it('takes boundVariables null as no binding, on a paint and a gradient stop', async () => {
+    const ctx = fakeFigma({});
+    const out = await toFigmaPaintsBound(
+      ctx,
+      [
+        solid({ boundVariables: null }),
+        gradient([
+          { position: 0, color: { r: 1, g: 1, b: 1, a: 1 }, boundVariables: null },
+          { position: 1, color: { r: 0, g: 0, b: 0, a: 1 } },
+        ]),
+      ] as never,
+      'set_fills',
+    );
+    expect(ctx.variables.getVariableByIdAsync).not.toHaveBeenCalled();
+    expect(ctx.variables.setBoundVariableForPaint).not.toHaveBeenCalled();
+    expect(out[0]).not.toHaveProperty('boundVariables');
+    expect((out[1] as GradientPaint).gradientStops[0]).not.toHaveProperty('boundVariables');
+  });
+
+  it('names the gradient stop, the effect and the grid it found', async () => {
+    const ctx = fakeFigma({});
+    const bad = { color: 5 };
+    await expect(
+      toFigmaPaintsBound(
+        ctx,
+        [
+          solid(),
+          gradient([{ position: 0, color: { r: 1, g: 1, b: 1, a: 1 }, boundVariables: bad }]),
+        ] as never,
+        'set_fills',
+      ),
+    ).rejects.toThrow("set_fills: paint 1's gradient stop 0's boundVariables.color must be");
+    await expect(
+      toFigmaEffectsBound(ctx, [shadow({ boundVariables: bad })] as never, 'set_effects'),
+    ).rejects.toThrow("set_effects: effect 0's boundVariables.color must be");
+    await expect(
+      toFigmaLayoutGridsBound(
+        ctx,
+        [
+          { pattern: 'GRID', visible: true, sectionSize: 8, boundVariables: { sectionSize: true } },
+        ] as never,
+        'set_layout_grids',
+      ),
+    ).rejects.toThrow("set_layout_grids: grid 0's boundVariables.sectionSize must be");
+  });
+
+  it('lets a text style unbind with null, and names the remedy otherwise', async () => {
+    const ctx = fakeFigma({ 'V:1': VAR('V:1', 'FLOAT') });
+    const table = await resolveTextStyleBindings(
+      ctx,
+      { fontSize: 'V:1', lineHeight: null },
+      'update_text_style',
+    );
+    expect([...table.keys()]).toEqual(['V:1']);
+    await expect(
+      resolveTextStyleBindings(
+        ctx,
+        { fontSize: { type: 'VARIABLE_ALIAS', id: 'V:1' } } as never,
+        'update_text_style',
+      ),
+    ).rejects.toThrow(
+      'update_text_style: boundVariables.fontSize must be a variable id such as "VariableID:5:12", or null to unbind',
     );
   });
 });

@@ -34,7 +34,9 @@ export const createCreateTextStyleHandler =
     // publishes to) with no way to reach it from the failed call. Every sibling create_* handler
     // validates before it mutates; these are the same rule applied to the two checks that happen
     // to be async — a variable id that matches nothing, and a font the user has not installed.
-    const bindings = p.boundVariables as TextStyleBindings | undefined;
+    // Null is no binding, as for a paint's or an effect's; it used to fail as "cannot convert to
+    // object".
+    const bindings = (p.boundVariables ?? undefined) as TextStyleBindings | undefined;
     const table =
       bindings === undefined
         ? undefined
