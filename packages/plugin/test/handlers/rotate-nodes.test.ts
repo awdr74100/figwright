@@ -24,4 +24,24 @@ describe('rotate_nodes handler', () => {
     await expect(handler({ nodeIds: ['1:1'] })).rejects.toThrow(/rotation/);
     await expect(handler({ nodeIds: 'x', rotation: 1 })).rejects.toThrow(/nodeIds/);
   });
+
+  // Measured on main: a layer inside an instance refused its rotation after the nodes before it had
+  // turned. Writing the old rotation back restores the transform exactly (measured).
+  it('puts back every node already turned when Figma refuses one, and rethrows', async () => {
+    const a = { id: '1:1', rotation: 12.5 };
+    const b = { id: '1:2', rotation: 0 };
+    const refusal = new Error('in set_rotation: This property cannot be overridden in an instance');
+    const refused = {
+      id: '1:3',
+      get rotation() {
+        return 0;
+      },
+      set rotation(_: number) {
+        throw refusal;
+      },
+    };
+    const handler = createRotateNodesHandler(fakeFigma({ '1:1': a, '1:2': b, '1:3': refused }));
+    await expect(handler({ nodeIds: ['1:1', '1:2', '1:3'], rotation: 30 })).rejects.toBe(refusal);
+    expect([a.rotation, b.rotation]).toEqual([12.5, 0]);
+  });
 });

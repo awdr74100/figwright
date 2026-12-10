@@ -14,13 +14,31 @@ export const createUngroupNodesHandler =
     if (!Array.isArray(p.nodeIds) || p.nodeIds.some(id => typeof id !== 'string')) {
       throw new TypeError('ungroup_nodes: nodeIds must be a string[]');
     }
-    const ids = p.nodeIds as readonly string[];
+    // Ungrouping deletes the group, so it cannot be put back: everything Figma is known to refuse is
+    // checked before any group goes. A repeated id is ungrouped once — the second ungroup found the
+    // group gone and threw after the first had run (measured).
+    const ids = [...new Set(p.nodeIds as readonly string[])];
     const nodes = await Promise.all(ids.map(id => figmaCtx.getNodeByIdAsync(id)));
+    const groups = nodes.filter(
+      (node): node is GroupNode | TransformGroupNode =>
+        node !== null && (node.type === 'GROUP' || node.type === 'TRANSFORM_GROUP'),
+    );
+    // A group inside an instance: Figma refuses with "Instances cannot be ungrouped" (measured),
+    // which used to come after the groups before it in the list had already been ungrouped.
+    for (const group of groups) {
+      for (let up: BaseNode | null = group.parent; up; up = up.parent) {
+        if (up.type === 'INSTANCE') {
+          throw new Error(
+            `ungroup_nodes: ${group.id} is inside instance ${up.id}, whose layers cannot be ` +
+              'ungrouped — edit its main component instead; nothing was ungrouped',
+          );
+        }
+      }
+    }
 
     const affected: string[] = [];
-    for (const node of nodes) {
-      if (node === null || (node.type !== 'GROUP' && node.type !== 'TRANSFORM_GROUP')) continue;
-      const children = figmaCtx.ungroup(node as GroupNode | TransformGroupNode);
+    for (const group of groups) {
+      const children = figmaCtx.ungroup(group);
       for (const child of children) affected.push(child.id);
     }
 
