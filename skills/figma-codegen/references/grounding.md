@@ -199,7 +199,7 @@ the obvious ones. These are ordered by how easily they're silently dropped.
   `mix-blend-mode` (on the element) or `background-blend-mode` (a fill over an image). An overlay
   swatch blended onto a photo reads as the wrong flat colour if you drop it.
 - **Masks.** A node with `isMask: true` clips its later siblings to its own shape (`maskType`
-  `ALPHA` / `LUMINANCE` / `GEOMETRY`). **Don't render the mask layer as ordinary content** — realise
+  `ALPHA` / `VECTOR` / `LUMINANCE`). **Don't render the mask layer as ordinary content** — realise
   it as the container's `overflow-hidden` + radius, a `clip-path`, or an SVG mask on the masked
   siblings, and skip emitting the mask shape itself.
 - **Ellipse arc / ring.** An `ELLIPSE` carrying `arcData` is **not a plain circle** — a partial

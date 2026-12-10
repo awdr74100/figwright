@@ -4,6 +4,7 @@ import {
   captureGeometry,
   captureLayoutScope,
   captureProps,
+  captureText,
   restoreGeometry,
   restoreLayoutDrift,
   restoreOrder,
@@ -528,5 +529,120 @@ describe('restoreText on text set along a path', () => {
     await restoreText(t.figmaCtx, t.node as unknown as TextNode, t.snapshot);
     expect(t.setRangeHyperlink).toHaveBeenCalledWith(0, 5, null);
     expect(t.setRangeFontName).toHaveBeenCalled();
+  });
+});
+
+describe('captureText over part of a text', () => {
+  const PATTERN = [{ type: 'PATTERN' }];
+  const SOLID = [{ type: 'SOLID', color: { r: 0, g: 0, b: 0 } }];
+  // Runs of 'aaaa\nbbbb\ncccc', each paragraph one run; `fills` gives the middle one its paints.
+  const fake = (middle: unknown = SOLID) => {
+    const runs = [
+      { start: 0, end: 5, fills: SOLID },
+      { start: 5, end: 10, fills: middle },
+      { start: 10, end: 14, fills: SOLID },
+    ];
+    const reads: (readonly [number, number] | 'all')[] = [];
+    const node = {
+      id: 'T',
+      type: 'TEXT',
+      characters: 'aaaa\nbbbb\ncccc',
+      fontName: { family: 'Inter', style: 'Regular' },
+      width: 100,
+      height: 40,
+      boundVariables: {},
+      getStyledTextSegments: (fields: string[], start?: number, end?: number) => {
+        reads.push(start === undefined ? 'all' : [start, end!]);
+        const from = start ?? 0;
+        const to = end ?? 14;
+        return runs
+          .filter(r => r.end > from && r.start < to)
+          .map(r =>
+            Object.fromEntries([
+              ...fields.map(f => [f, f === 'fills' ? r.fills : null]),
+              ['start', Math.max(r.start, from)],
+              ['end', Math.min(r.end, to)],
+            ]),
+          );
+      },
+    };
+    const figmaCtx = {
+      mixed: Symbol('mixed'),
+      loadFontAsync: async () => {},
+      variables: { getVariableByIdAsync: async (id: string) => ({ id }) },
+    } as unknown as typeof figma;
+    return { node: node as unknown as TextNode, figmaCtx, reads };
+  };
+
+  it('reads only the runs inside the spans, and records the spans', async () => {
+    const t = fake();
+    const snap = await captureText(t.figmaCtx, t.node, [{ start: 5, end: 10 }]);
+    expect(t.reads).toEqual([[5, 10]]);
+    expect(snap.segments.map(s => [s.start, s.end])).toEqual([[5, 10]]);
+    expect(snap.spans).toEqual([{ start: 5, end: 10 }]);
+    expect(snap.characters).toBe('aaaa\nbbbb\ncccc');
+  });
+
+  it('reads each span in order', async () => {
+    const t = fake();
+    const snap = await captureText(t.figmaCtx, t.node, [
+      { start: 0, end: 5 },
+      { start: 10, end: 14 },
+    ]);
+    expect(snap.segments.map(s => [s.start, s.end])).toEqual([
+      [0, 5],
+      [10, 14],
+    ]);
+  });
+
+  it('records the whole text, as batch does, without spans', async () => {
+    const t = fake();
+    const snap = await captureText(t.figmaCtx, t.node);
+    expect(t.reads).toEqual(['all']);
+    expect(snap.segments).toHaveLength(3);
+    expect(snap).not.toHaveProperty('spans');
+  });
+
+  it('records the whole text when a span holds a pattern fill, which goes back node-wide', async () => {
+    const t = fake(PATTERN);
+    const snap = await captureText(t.figmaCtx, t.node, [{ start: 5, end: 10 }]);
+    expect(t.reads).toEqual([[5, 10], 'all']);
+    expect(snap.segments).toHaveLength(3);
+    expect(snap).not.toHaveProperty('spans');
+  });
+
+  it('compares OpenType features over the spans alone on restore', async () => {
+    const t = fake();
+    const snap = await captureText(t.figmaCtx, t.node, [{ start: 5, end: 10 }]);
+    const node = Object.assign(t.node, {
+      getRangeTextStyleId: () => null,
+      getRangeFillStyleId: () => null,
+      setRangeFills: vi.fn<(...a: unknown[]) => void>(),
+    });
+    t.reads.length = 0;
+    const note = await restoreText(t.figmaCtx, node, snap);
+    expect(note).toBeUndefined();
+    expect(t.reads).toEqual([[5, 10]]);
+    expect(node.setRangeFills).toHaveBeenCalledExactlyOnceWith(5, 10, SOLID);
+  });
+
+  it('compares every span, not only the first', async () => {
+    const t = fake();
+    const spans = [
+      { start: 0, end: 5 },
+      { start: 10, end: 14 },
+    ];
+    const snap = await captureText(t.figmaCtx, t.node, spans);
+    const node = Object.assign(t.node, {
+      getRangeTextStyleId: () => null,
+      getRangeFillStyleId: () => null,
+      setRangeFills: vi.fn<(...a: unknown[]) => void>(),
+    });
+    t.reads.length = 0;
+    expect(await restoreText(t.figmaCtx, node, snap)).toBeUndefined();
+    expect(t.reads).toEqual([
+      [0, 5],
+      [10, 14],
+    ]);
   });
 });

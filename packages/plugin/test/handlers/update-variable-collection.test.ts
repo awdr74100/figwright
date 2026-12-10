@@ -185,4 +185,84 @@ describe('update_variable_collection handler', () => {
     await handler({ collectionId: 'VC:0', name: 'Brand' });
     expect(collection.hiddenFromPublishing).toBe(true);
   });
+
+  describe('a rename Figma refuses part-way', () => {
+    // Figma refused a mode name after renaming the collection and the modes before it (measured).
+    const refusing = (refuse: (modeId: string, name: string) => boolean) => {
+      const collection = Object.assign(makeCollection(), { hiddenFromPublishing: true });
+      collection.renameMode.mockImplementation((modeId, name) => {
+        if (refuse(modeId, name))
+          throw new Error('in renameMode: Name cannot exceed 40 characters');
+        const mode = collection.modes.find(m => m.modeId === modeId);
+        if (mode !== undefined) mode.name = name;
+      });
+      return collection;
+    };
+
+    it('puts back every name and the publishing flag, and rethrows the same error', async () => {
+      const collection = refusing((_, name) => name.length > 40);
+      await expect(
+        createUpdateVariableCollectionHandler(fakeFigma(collection))({
+          collectionId: 'VC:0',
+          name: 'Renamed',
+          hiddenFromPublishing: false,
+          modes: [
+            { modeId: 'M:0', name: 'Day' },
+            { modeId: 'M:1', name: 'x'.repeat(41) },
+          ],
+        }),
+      ).rejects.toThrow(/^in renameMode: Name cannot exceed 40 characters$/);
+      expect(collection.name).toBe('Colour');
+      expect(collection.modes.map(m => m.name)).toEqual(['Light', 'Dark']);
+      expect(collection.hiddenFromPublishing).toBe(true);
+    });
+
+    it('puts the publishing flag back even when the rename back could not', async () => {
+      // As in Figma (measured): writing the name resets hiddenFromPublishing to true, which
+      // renameCollection puts back. Here that put-back fails once, on the way back.
+      const collection = refusing((_, name) => name.length > 40);
+      let hidden = false;
+      let flagWrites = 0;
+      let name = collection.name;
+      Object.defineProperty(collection, 'name', {
+        get: () => name,
+        set: (v: string) => {
+          name = v;
+          hidden = true;
+        },
+      });
+      Object.defineProperty(collection, 'hiddenFromPublishing', {
+        get: () => hidden,
+        set: (v: boolean) => {
+          flagWrites += 1;
+          if (flagWrites === 2) throw new Error('flag refused once');
+          hidden = v;
+        },
+      });
+      await expect(
+        createUpdateVariableCollectionHandler(fakeFigma(collection))({
+          collectionId: 'VC:0',
+          name: 'Renamed',
+          modes: [{ modeId: 'M:0', name: 'x'.repeat(41) }],
+        }),
+      ).rejects.toThrow(/^in renameMode: Name cannot exceed 40 characters$/);
+      expect(name).toBe('Colour');
+      expect(hidden).toBe(false);
+    });
+
+    it('names a mode it could not rename back', async () => {
+      const collection = refusing((modeId, name) => modeId === 'M:1' || name === 'Light');
+      await expect(
+        createUpdateVariableCollectionHandler(fakeFigma(collection))({
+          collectionId: 'VC:0',
+          modes: [
+            { modeId: 'M:0', name: 'Day' },
+            { modeId: 'M:1', name: 'Night' },
+          ],
+        }),
+      ).rejects.toThrow(
+        "Name cannot exceed 40 characters — the collection was put back, except: mode M:0's name still differs",
+      );
+    });
+  });
 });

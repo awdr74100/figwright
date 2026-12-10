@@ -76,6 +76,20 @@ export const createSetStrokesHandler =
         );
       }
     }
+    // Also before any write, so Figma's refusal does not come after the paints were written
+    // (measured on main: an ellipse and a text refused per-side weights with their strokes already
+    // replaced; Figma refuses a negative per-side weight or dash length the same way).
+    for (const side of PER_SIDE) {
+      const v = p[side];
+      if (typeof v !== 'number') continue;
+      if (!(side in node)) {
+        throw new Error(`set_strokes: node ${p.nodeId} does not support per-side stroke weights`);
+      }
+      if (v < 0) throw new TypeError(`set_strokes: ${side} must be a non-negative number`);
+    }
+    if (Array.isArray(p.dashPattern) && p.dashPattern.some(n => typeof n === 'number' && n < 0)) {
+      throw new TypeError('set_strokes: dashPattern lengths must be 0 or more');
+    }
     await writePaints(
       node,
       'strokes',
@@ -96,16 +110,11 @@ export const createSetStrokesHandler =
     if (typeof p.strokeMiterLimit === 'number') {
       (node as { strokeMiterLimit: number }).strokeMiterLimit = p.strokeMiterLimit;
     }
-    // Per-side weights live on IndividualStrokesMixin (frames/rects/components). Set them after the
-    // uniform strokeWeight so a per-side value overrides it; skip silently on nodes that lack them.
+    // Per-side weights live on IndividualStrokesMixin (frames/rects/components), checked above. Set
+    // them after the uniform strokeWeight so a per-side value overrides it.
     for (const side of PER_SIDE) {
       const v = p[side];
-      if (typeof v === 'number') {
-        if (!(side in node)) {
-          throw new Error(`set_strokes: node ${p.nodeId} does not support per-side stroke weights`);
-        }
-        (node as unknown as Record<string, number>)[side] = v;
-      }
+      if (typeof v === 'number') (node as unknown as Record<string, number>)[side] = v;
     }
     const result: MutateResult = { ok: true, nodeId: node.id };
     return result;

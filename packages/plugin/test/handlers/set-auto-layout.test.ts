@@ -335,4 +335,253 @@ describe('set_auto_layout — GRID placement modes', () => {
     expect(node.log).toEqual(['gridItemsPositioning=MANUAL', 'gridItemsPositioning=ROW_AUTO_FLOW']);
     expect(node.paddingTop).toBe(0);
   });
+
+  describe('a write Figma refuses part-way', () => {
+    // A frame complete enough for the put-back's snapshot: a box, and children to record.
+    const fullFrame = () =>
+      Object.assign(makeFrame(), {
+        type: 'FRAME',
+        width: 100,
+        height: 80,
+        relativeTransform: [
+          [1, 0, 0],
+          [0, 1, 0],
+        ],
+        children: [] as unknown[],
+        parent: null,
+      });
+
+    // Measured on main: each was refused after layoutMode (and what came before) had landed.
+    it.each([
+      [
+        'BASELINE on a VERTICAL layout',
+        { layoutMode: 'VERTICAL', itemSpacing: 9, counterAxisAlignItems: 'BASELINE' },
+        /BASELINE lines children up by their text baselines along a row, so it needs layoutMode HORIZONTAL/,
+      ],
+      [
+        'a negative padding',
+        { layoutMode: 'HORIZONTAL', paddingTop: -5 },
+        'set_auto_layout: paddingTop must be 0 or more',
+      ],
+      [
+        'a negative grid gap',
+        { layoutMode: 'GRID', gridColumnGap: -3 },
+        'set_auto_layout: gridColumnGap must be 0 or more',
+      ],
+    ])('refuses %s before anything is written', async (_, args, message) => {
+      const node = makeFrame();
+      const before = JSON.stringify(node);
+      await expect(
+        createSetAutoLayoutHandler(fakeFigma({ '1:1': node }))({ nodeId: '1:1', ...args }),
+      ).rejects.toThrow(message);
+      expect(JSON.stringify(node)).toBe(before);
+    });
+
+    it.each([
+      [
+        'BASELINE on a HORIZONTAL layout',
+        { layoutMode: 'HORIZONTAL', counterAxisAlignItems: 'BASELINE' },
+      ],
+      [
+        'BASELINE where it is not written (GRID)',
+        { layoutMode: 'GRID', counterAxisAlignItems: 'BASELINE' },
+      ],
+      ['a negative padding where it is not written (NONE)', { layoutMode: 'NONE', paddingTop: -5 }],
+      [
+        'a negative gap where it is not written (HORIZONTAL)',
+        { layoutMode: 'HORIZONTAL', gridRowGap: -2 },
+      ],
+      ['a negative itemSpacing, which Figma takes', { layoutMode: 'HORIZONTAL', itemSpacing: -10 }],
+    ])('still takes %s', async (_, args) => {
+      const node = makeFrame();
+      expect(
+        await createSetAutoLayoutHandler(fakeFigma({ '1:1': node }))({ nodeId: '1:1', ...args }),
+      ).toEqual({ ok: true, nodeId: '1:1' });
+    });
+
+    it('puts back the mode and padding when Figma refuses a row cut it could not foresee', async () => {
+      const node = fullFrame();
+      Object.defineProperty(node, 'gridRowCount', {
+        get: () => 3,
+        set: () => {
+          throw new Error(
+            'in set_gridRowCount: Cannot set grid row count: Cannot delete occupied row/column',
+          );
+        },
+      });
+      await expect(
+        createSetAutoLayoutHandler(fakeFigma({ '1:1': node }))({
+          nodeId: '1:1',
+          layoutMode: 'GRID',
+          paddingTop: 7,
+          gridRowCount: 1,
+        }),
+      ).rejects.toThrow(
+        /^in set_gridRowCount: Cannot set grid row count: Cannot delete occupied row\/column$/,
+      );
+      expect(node.layoutMode).toBe('NONE');
+      expect(node.paddingTop).toBe(0);
+    });
+
+    /** A grid whose track lists count their reads (each spends the session's callback ids). */
+    const gridFrame = (failingRead = false) => {
+      const node = Object.assign(fullFrame(), {
+        layoutMode: 'GRID',
+        gridItemsPositioning: 'MANUAL',
+        gridAutoTracks: 'NONE',
+        reads: 0,
+      });
+      for (const key of ['gridRowSizes', 'gridColumnSizes']) {
+        Object.defineProperty(node, key, {
+          get: () => {
+            node.reads += 1;
+            if (failingRead)
+              throw new Error('in <unknown>: Attempted to invoke callback with invalid id -32761');
+            return [{ type: 'FLEX', value: 1 }];
+          },
+          set: () => {},
+        });
+      }
+      return node;
+    };
+
+    it('reads no grid track for a write that cannot change them', async () => {
+      const node = gridFrame();
+      await createSetAutoLayoutHandler(fakeFigma({ '1:1': node }))({
+        nodeId: '1:1',
+        layoutMode: 'GRID',
+        paddingTop: 4,
+        gridRowGap: 2,
+      });
+      expect(node.reads).toBe(0);
+    });
+
+    it('reads each axis once, for its snapshot, before a write that changes the grid', async () => {
+      const node = gridFrame();
+      await createSetAutoLayoutHandler(fakeFigma({ '1:1': node }))({
+        nodeId: '1:1',
+        layoutMode: 'GRID',
+        gridColumnCount: 2,
+      });
+      expect(node.reads).toBe(2); // rows and columns, once each — as batch's snapshot reads them
+    });
+
+    it('says the tracks went unchecked when this session could not read them', async () => {
+      const { resetGridTrackReadsForTests } = await import('../../src/grid-tracks.js');
+      resetGridTrackReadsForTests();
+      const node = gridFrame(true);
+      Object.defineProperty(node, 'gridColumnCount', {
+        get: () => 1,
+        set: () => {
+          throw new Error('refused');
+        },
+      });
+      await expect(
+        createSetAutoLayoutHandler(fakeFigma({ '1:1': node }))({
+          nodeId: '1:1',
+          layoutMode: 'GRID',
+          gridColumnCount: 2,
+        }),
+      ).rejects.toThrow(
+        /^refused — the frame was put back, except: the track sizes of grid 1:1 could not be read beforehand/,
+      );
+      resetGridTrackReadsForTests();
+    });
+
+    /** A child whose box reads are counted: recording it reads its width. */
+    const child = (id: string, layoutPositioning: string) => {
+      const c = {
+        id,
+        type: 'FRAME',
+        layoutPositioning,
+        height: 10,
+        relativeTransform: [
+          [1, 0, 5],
+          [0, 1, 5],
+        ],
+        widthReads: 0,
+        parent: null as unknown,
+      };
+      Object.defineProperty(c, 'width', {
+        get: () => {
+          c.widthReads += 1;
+          return 10;
+        },
+      });
+      return c;
+    };
+
+    it('records only the children placed by constraints when the mode stays', async () => {
+      const node = Object.assign(fullFrame(), { layoutMode: 'HORIZONTAL' });
+      const inFlow = child('2:1', 'AUTO');
+      const absolute = child('2:2', 'ABSOLUTE');
+      node.children = [inFlow, absolute];
+      await createSetAutoLayoutHandler(fakeFigma({ '1:1': node }))({
+        nodeId: '1:1',
+        layoutMode: 'HORIZONTAL',
+        itemSpacing: 8,
+      });
+      expect(inFlow.widthReads).toBe(0); // the layout puts it back by itself (measured)
+      expect(absolute.widthReads).toBeGreaterThan(0);
+    });
+
+    it('records every child when the mode changes, since the new layout re-places them', async () => {
+      const node = fullFrame();
+      const inFlow = child('2:1', 'AUTO');
+      node.children = [inFlow];
+      await createSetAutoLayoutHandler(fakeFigma({ '1:1': node }))({
+        nodeId: '1:1',
+        layoutMode: 'HORIZONTAL',
+      });
+      expect(inFlow.widthReads).toBeGreaterThan(0);
+    });
+
+    it('puts a child placed by constraints back where it was', async () => {
+      const node = Object.assign(fullFrame(), { layoutMode: 'HORIZONTAL' });
+      const absolute = Object.assign(child('2:2', 'ABSOLUTE'), { parent: node });
+      node.children = [absolute];
+      Object.defineProperty(node, 'strokesIncludedInLayout', {
+        get: () => false,
+        set: () => {
+          // Stands in for a refusal no check foresaw, after the layout had pushed the child.
+          absolute.relativeTransform = [
+            [1, 0, 40],
+            [0, 1, 5],
+          ];
+          throw new Error('refused');
+        },
+      });
+      await expect(
+        createSetAutoLayoutHandler(fakeFigma({ '1:1': node, '2:2': absolute }))({
+          nodeId: '1:1',
+          layoutMode: 'HORIZONTAL',
+          itemSpacing: 8,
+          strokesIncludedInLayout: true,
+        }),
+      ).rejects.toThrow(/^refused$/);
+      expect(absolute.relativeTransform).toEqual([
+        [1, 0, 5],
+        [0, 1, 5],
+      ]);
+      expect(node.itemSpacing).toBe(0);
+    });
+
+    it('fails as before, without a put-back, when the snapshot cannot be taken', async () => {
+      const node = makeFrame(); // no children to record: the snapshot cannot be taken
+      Object.defineProperty(node, 'gridRowCount', {
+        get: () => 3,
+        set: () => {
+          throw new Error('refused');
+        },
+      });
+      await expect(
+        createSetAutoLayoutHandler(fakeFigma({ '1:1': node }))({
+          nodeId: '1:1',
+          layoutMode: 'GRID',
+          gridRowCount: 1,
+        }),
+      ).rejects.toThrow(/^refused$/);
+      expect(node.layoutMode).toBe('GRID');
+    });
+  });
 });

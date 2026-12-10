@@ -158,7 +158,7 @@ export interface DesignContextNode {
   blendMode?: string;
   /** True when this node masks (clips) its later siblings. */
   isMask?: boolean;
-  /** Mask clipping mode: ALPHA / LUMINANCE / GEOMETRY (only when isMask). */
+  /** Mask clipping mode: ALPHA / VECTOR / LUMINANCE (only when isMask). */
   maskType?: string;
   /**
    * Ellipse arc geometry (EllipseNode only): a partial sweep → pie slice / gauge, or a non-zero

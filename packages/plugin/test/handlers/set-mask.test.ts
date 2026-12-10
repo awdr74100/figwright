@@ -34,4 +34,28 @@ describe('set_mask handler', () => {
     await expect(handler({ nodeId: '9:9', isMask: true })).rejects.toThrow(/not found/);
     await expect(handler({ nodeId: '2:2', isMask: true })).rejects.toThrow(/not found/);
   });
+
+  // Measured: Figma's mask types are ALPHA, VECTOR and LUMINANCE; on main a GEOMETRY (which the
+  // schema offered) was refused after isMask had landed.
+  it('refuses a mask type Figma does not have before making the node a mask', async () => {
+    const node = { id: '1:1', isMask: false, maskType: 'ALPHA' };
+    await expect(
+      createSetMaskHandler(fakeFigma({ '1:1': node }))({
+        nodeId: '1:1',
+        isMask: true,
+        maskType: 'GEOMETRY',
+      }),
+    ).rejects.toThrow('set_mask: maskType must be ALPHA, VECTOR or LUMINANCE');
+    expect(node).toEqual({ id: '1:1', isMask: false, maskType: 'ALPHA' });
+  });
+
+  it.each(['ALPHA', 'VECTOR', 'LUMINANCE'])('takes the mask type %s', async maskType => {
+    const node = { id: '1:1', isMask: false, maskType: 'ALPHA' };
+    await createSetMaskHandler(fakeFigma({ '1:1': node }))({
+      nodeId: '1:1',
+      isMask: true,
+      maskType,
+    });
+    expect(node).toMatchObject({ isMask: true, maskType });
+  });
 });

@@ -20,10 +20,10 @@ export const setAutoLayoutTool: ToolSpec = {
   inputSchema: z.object({
     nodeId: z.string(),
     layoutMode: z.enum(['NONE', 'HORIZONTAL', 'VERTICAL', 'GRID']),
-    paddingTop: z.number().optional(),
-    paddingRight: z.number().optional(),
-    paddingBottom: z.number().optional(),
-    paddingLeft: z.number().optional(),
+    paddingTop: z.number().min(0).optional(),
+    paddingRight: z.number().min(0).optional(),
+    paddingBottom: z.number().min(0).optional(),
+    paddingLeft: z.number().min(0).optional(),
     // HORIZONTAL / VERTICAL
     itemSpacing: z.number().optional(),
     primaryAxisAlignItems: z
@@ -71,8 +71,8 @@ export const setAutoLayoutTool: ToolSpec = {
     // GRID
     gridRowCount: z.number().int().positive().optional(),
     gridColumnCount: z.number().int().positive().optional(),
-    gridRowGap: z.number().optional(),
-    gridColumnGap: z.number().optional(),
+    gridRowGap: z.number().min(0).optional(),
+    gridColumnGap: z.number().min(0).optional(),
     gridItemsPositioning: z
       .enum(['MANUAL', 'ROW_AUTO_FLOW'])
       .optional()
