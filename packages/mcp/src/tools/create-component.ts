@@ -11,7 +11,10 @@ export const createComponentTool: ToolSpec = {
     "(e.g. a frame of vectors from import_svg, or a built layout) — it keeps the node's position and " +
     'parent unless parentId is given; omit fromNodeId to create an empty component to build into. ' +
     'Then create_instance the result to reuse it. Optionally sized / named / positioned and placed ' +
-    'under a parent (default: current page). Returns { ok, nodeId, name, type }.',
+    'under a parent (default: current page). With fromNodeId and parentId, a parent the component ' +
+    'cannot move into (the node itself or a layer inside it, an instance or a layer inside one, a ' +
+    'component or a layer inside one — a component set is fine) is refused before the node is ' +
+    'converted. Returns { ok, nodeId, name, type, adjusted? }.',
   inputSchema: z.object({
     fromNodeId: z
       .string()

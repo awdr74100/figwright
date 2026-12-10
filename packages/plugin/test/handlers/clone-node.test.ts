@@ -30,4 +30,21 @@ describe('clone_node handler', () => {
     await expect(handler({ nodeId: '9:9' })).rejects.toThrow(/not found/);
     await expect(handler({})).rejects.toThrow(/nodeId/);
   });
+
+  // Measured on main: cloning a layer inside an instance left the copy on the current page.
+  it('removes the copy when Figma refuses to place it, and rethrows', async () => {
+    const copy = { id: '1:9', name: 'Box', type: 'RECTANGLE', remove: vi.fn<() => void>() };
+    const parent = {
+      id: 'I1',
+      appendChild: vi.fn<(n: unknown) => void>(() => {
+        throw new Error(
+          'in appendChild: Cannot move node. New parent is an instance or is inside of an instance',
+        );
+      }),
+    };
+    const node = { id: 'I1;1:1', parent, clone: () => copy };
+    const handler = createCloneNodeHandler(fakeFigma({ 'I1;1:1': node }));
+    await expect(handler({ nodeId: 'I1;1:1' })).rejects.toThrow(/New parent is an instance/);
+    expect(copy.remove).toHaveBeenCalled();
+  });
 });

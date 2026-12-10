@@ -13,12 +13,20 @@ export const createCloneNodeHandler =
     }
     const copy = (node as SceneNode).clone();
 
-    // Place the copy alongside the original (or the current page if the original is detached).
+    // Place the copy alongside the original (or the current page if the original is detached). Figma
+    // makes the copy on the current page; when it refuses the move (a layer inside an instance:
+    // "New parent is an instance or is inside of an instance", measured) the copy is removed, so a
+    // refused clone leaves nothing behind.
     const parent = (node as SceneNode).parent;
-    if (parent !== null && 'appendChild' in parent) {
-      (parent as ChildrenMixin).appendChild(copy);
-    } else {
-      figmaCtx.currentPage.appendChild(copy);
+    try {
+      if (parent !== null && 'appendChild' in parent) {
+        (parent as ChildrenMixin).appendChild(copy);
+      } else {
+        figmaCtx.currentPage.appendChild(copy);
+      }
+    } catch (error) {
+      copy.remove();
+      throw error;
     }
 
     const result: CreateResult = { ok: true, nodeId: copy.id, name: copy.name, type: copy.type };
