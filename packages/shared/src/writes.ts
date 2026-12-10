@@ -120,6 +120,15 @@ export const CreateFrameResultSchema = CreateResultSchema.extend({
 export type CreateFrameResult = z.infer<typeof CreateFrameResultSchema>;
 
 /**
+ * Result of create_component. A node componentized with fromNodeId cannot be turned back, so when
+ * Figma refuses to move it into parentId it stays where the node was, and `adjusted` says so.
+ */
+export const CreateComponentResultSchema = CreateResultSchema.extend({
+  adjusted: z.string().optional(),
+});
+export type CreateComponentResult = z.infer<typeof CreateComponentResultSchema>;
+
+/**
  * Result of create_text: the size the text came out at. Unlike a frame's or a shape's, a text box's
  * size follows from its content, font and wrapping, so the caller cannot know it in advance.
  */
