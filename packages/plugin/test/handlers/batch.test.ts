@@ -254,6 +254,14 @@ const fakeText = (id: string, characters: string, base: Run = {}): Record<string
       const ids = new Set(runs.slice(s, e).map(r => r.fillStyleId));
       return ids.size === 1 ? [...ids][0] : MIXED;
     },
+    getRangeBoundVariable: (s: number, e: number, field: string) => {
+      const ids = new Set(
+        runs
+          .slice(s, e)
+          .map(r => JSON.stringify((r.boundVariables as Run | undefined)?.[field] ?? null)),
+      );
+      return ids.size === 1 ? (JSON.parse([...ids][0]!) as unknown) : MIXED;
+    },
     setRangeTextStyleIdAsync: async (s: number, e: number, styleId: string) => {
       for (let i = s; i < e; i += 1) runs[i] = { ...runs[i]!, textStyleId: styleId };
     },

@@ -44,8 +44,13 @@ export const paragraphsOf = (
     .map(({ start, end }) => {
       // lastIndexOf clamps a negative fromIndex to 0, which would find a "\n" at 0 for start 0.
       const from = start === 0 ? 0 : characters.lastIndexOf('\n', start - 1) + 1;
-      const next = characters.indexOf('\n', end);
-      return { start: from, end: next === -1 ? characters.length : next + 1 };
+      let to = characters.indexOf('\n', end) + 1 || characters.length;
+      // An empty paragraph's restore reaches the paragraph after it (see restoreText), so a span
+      // that would end on one takes in what follows, up to a paragraph with characters of its own.
+      while (to < characters.length && characters[to - 2] === '\n') {
+        to = characters.indexOf('\n', to) + 1 || characters.length;
+      }
+      return { start: from, end: to };
     })
     .toSorted((a, b) => a.start - b.start);
   const merged: TextSpan[] = [];

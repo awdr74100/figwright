@@ -125,6 +125,17 @@ describe('paragraphsOf', () => {
     expect(of('ab\n\ncd', [3, 4])).toEqual([[3, 6]]);
   });
 
+  it('takes in what follows a span that would end on an empty paragraph', () => {
+    // Restoring an empty paragraph reaches the next one (measured), which then has to be recorded.
+    expect(of('ab\n\ncd', [0, 3])).toEqual([[0, 6]]);
+    expect(of('ab\n\n\ncd\nef', [0, 3])).toEqual([[0, 8]]);
+    expect(of('ab\n\n', [0, 3])).toEqual([[0, 4]]);
+  });
+
+  it('stops at the first paragraph after the span that has characters of its own', () => {
+    expect(of('ab\n\ncd\nef', [0, 3])).toEqual([[0, 7]]);
+  });
+
   it('merges overlapping and touching spans, in order, and keeps apart ones that are not', () => {
     expect(of(T, [7, 8], [0, 1])).toEqual([
       [0, 3],
