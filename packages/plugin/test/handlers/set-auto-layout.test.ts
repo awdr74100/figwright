@@ -423,6 +423,60 @@ describe('set_auto_layout — GRID placement modes', () => {
       expect(node.paddingTop).toBe(0);
     });
 
+    it('puts back a padding bound to a value Figma refuses as a literal, through its binding', async () => {
+      // Figma takes a padding below 0 only through a variable (measured); the literal is refused.
+      const variable = { id: 'V:neg', value: -5 };
+      const node = fullFrame();
+      let paddingTop = -5;
+      const bound: Record<string, { type: string; id: string }> = {
+        paddingTop: { type: 'VARIABLE_ALIAS', id: variable.id },
+      };
+      Object.defineProperty(node, 'paddingTop', {
+        get: () => paddingTop,
+        set: (v: number) => {
+          if (v < 0) throw new Error('in set_paddingTop: Property "paddingTop" failed validation');
+          paddingTop = v;
+          delete bound.paddingTop;
+        },
+      });
+      Object.defineProperty(node, 'gridRowCount', {
+        get: () => 3,
+        set: () => {
+          throw new Error(
+            'in set_gridRowCount: Cannot set grid row count: Cannot delete occupied row/column',
+          );
+        },
+      });
+      Object.assign(node, {
+        boundVariables: bound,
+        setBoundVariable: (field: string, v: typeof variable | null) => {
+          if (v === null) delete bound[field];
+          else {
+            bound[field] = { type: 'VARIABLE_ALIAS', id: v.id };
+            if (field === 'paddingTop') paddingTop = v.value;
+          }
+        },
+      });
+      const figmaCtx = {
+        getNodeByIdAsync: async (id: string) => (id === '1:1' ? node : null),
+        variables: {
+          getVariableByIdAsync: async (id: string) => (id === variable.id ? variable : null),
+        },
+      } as unknown as typeof figma;
+      await expect(
+        createSetAutoLayoutHandler(figmaCtx)({
+          nodeId: '1:1',
+          layoutMode: 'GRID',
+          paddingTop: 7,
+          gridRowCount: 1,
+        }),
+      ).rejects.toThrow(
+        /^in set_gridRowCount: Cannot set grid row count: Cannot delete occupied row\/column$/,
+      );
+      expect(paddingTop).toBe(-5);
+      expect(bound.paddingTop?.id).toBe(variable.id);
+    });
+
     /** A grid whose track lists count their reads (each spends the session's callback ids). */
     const gridFrame = (failingRead = false) => {
       const node = Object.assign(fullFrame(), {

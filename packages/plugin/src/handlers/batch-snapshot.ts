@@ -48,6 +48,61 @@ export const writeIfDifferent = (node: unknown, key: string, value: unknown): vo
   bag[key] = value;
 };
 
+/**
+ * Run a write of a recorded value, and let Figma refuse it only for a field the restore binds again
+ * right after. A variable can hold a value Figma takes through a binding but refuses as a literal,
+ * and the bound field then reads that value: a padding or counter-axis gap below 0, a run's size
+ * below 1, a paragraph spacing or indent below 0 (all measured). Written back as a literal it is
+ * refused, which used to stop the restore part-way; the binding that follows brings the field back
+ * to exactly that value (measured), so for such a field the refusal changes nothing that stays.
+ */
+export const writeUnlessRebound = (write: () => void, rebound: boolean): void => {
+  try {
+    write();
+  } catch (error) {
+    if (!rebound) throw error;
+  }
+};
+
+/**
+ * The bindable fields each literal field carries: a run's or a text style's font name is the face
+ * its family, style and weight bindings resolve to, and the rest bind under their own name.
+ */
+export const BINDINGS_OF_FIELD: Readonly<Record<string, readonly string[]>> = {
+  fontName: ['fontFamily', 'fontStyle', 'fontWeight'],
+  fontSize: ['fontSize'],
+  lineHeight: ['lineHeight'],
+  letterSpacing: ['letterSpacing'],
+  paragraphSpacing: ['paragraphSpacing'],
+  paragraphIndent: ['paragraphIndent'],
+};
+
+/**
+ * An effect list made writable: a bound radius below 0 is refused as a literal even with its
+ * binding beside it, so it goes back as 0 and the binding resolves it to the variable's value again
+ * (measured). Every other effect, and a list with none of those, goes back exactly as recorded.
+ */
+const unwritableEffect = (e: unknown): boolean => {
+  const effect = e as { radius?: unknown; boundVariables?: Record<string, unknown> } | null;
+  return (
+    typeof effect?.radius === 'number' &&
+    effect.radius < 0 &&
+    effect.boundVariables?.radius !== undefined
+  );
+};
+
+const writableEffects = (effects: unknown): unknown =>
+  Array.isArray(effects) && effects.some(unwritableEffect)
+    ? effects.map(e => (unwritableEffect(e) ? { ...(e as object), radius: 0 } : e))
+    : effects;
+
+/** `writeIfDifferent` for a recorded value that may be an effect list (see writableEffects). */
+export const writeBackIfDifferent = (node: unknown, key: string, value: unknown): void => {
+  const bag = bagOf(node);
+  if (!(key in bag) || !restorable(value) || same(bag[key], value)) return;
+  bag[key] = key === 'effects' ? writableEffects(value) : value;
+};
+
 const nodeOrThrow = async (figmaCtx: typeof figma, id: string, what: string): Promise<BaseNode> => {
   const node = await figmaCtx.getNodeByIdAsync(id);
   if (node === null) throw new Error(`${what}: node ${id} no longer exists`);
@@ -213,7 +268,10 @@ export const restoreProps = async (node: BaseNode, snapshot: PropsSnapshot): Pro
       // eslint-disable-next-line no-await-in-loop -- at most the two paint lists, in snapshot order
       if (!same(bagOf(node)[prop], value)) await writePaints(node, prop, value as Paint[]);
     } else {
-      writeIfDifferent(node, prop, value);
+      writeUnlessRebound(
+        () => writeBackIfDifferent(node, prop, value),
+        (snapshot.bindings[prop] ?? null) !== null,
+      );
     }
   }
   await restoreStyleLinks(node, snapshot.styles);
@@ -320,6 +378,8 @@ export interface TextSnapshot {
    * back, so a write that may reach them cannot be undone with this snapshot.
    */
   spans?: readonly TextSpan[];
+  /** Whether the node read no link at all (its hyperlink null, rather than a link or mixed). */
+  unlinked: boolean;
 }
 
 /** A run of characters, start inclusive and end exclusive, as Figma's range setters take them. */
@@ -408,6 +468,7 @@ export const captureText = async (
     characters_binding: bindings,
     variables: Object.fromEntries(resolved.map(variable => [variable.id, variable])),
     ...(recorded !== undefined && { spans: recorded }),
+    unlinked: (text as { hyperlink?: unknown }).hyperlink === null,
   };
 };
 
@@ -458,6 +519,101 @@ const perChar = (
   );
 
 /**
+ * Paragraph-scoped fields whose write reaches past the paragraph: over a range that holds a
+ * paragraph's "\n" — ending on it, only it, or an empty paragraph — Figma applies the value to the
+ * next paragraph as well; stopping short of the "\n" applies it to the whole paragraph and no
+ * further (all measured on the raw setters and on the bindings). listOptions and indentation are
+ * paragraph-scoped too but stay inside (measured).
+ */
+const SPILLS_PAST_PARAGRAPH: ReadonlySet<string> = new Set([
+  'listSpacing',
+  'paragraphIndent',
+  'paragraphSpacing',
+  'textWrapStyle',
+]);
+
+/**
+ * The range a paragraph-scoped write covers for a run without reaching the next paragraph: the run
+ * short of its closing "\n". Null for a run that is only the "\n" of a paragraph whose other
+ * characters are runs of their own, which already carry its value; an empty paragraph has nothing
+ * else, so it is written as it is and reaches the next one, which is written after it.
+ */
+const paragraphRange = (
+  characters: string,
+  start: number,
+  end: number,
+): readonly [number, number] | null => {
+  if (characters[end - 1] !== '\n') return [start, end];
+  if (end - 1 > start) return [start, end - 1];
+  const empty = start === 0 || characters[start - 1] === '\n';
+  return empty ? [start, end] : null;
+};
+
+/** The bindable text fields Figma applies to whole paragraphs, not to the run they are set on. */
+const PARAGRAPH_BINDABLE: ReadonlySet<string> = new Set(['paragraphSpacing', 'paragraphIndent']);
+
+const boundIdOf = (seg: Segment, field: string): string | null => {
+  const id = ((seg.boundVariables ?? {}) as Record<string, { id?: unknown } | undefined>)[field]
+    ?.id;
+  return typeof id === 'string' ? id : null;
+};
+
+const capturedVariable = (snapshot: TextSnapshot, id: string, field: string): Variable => {
+  const variable = snapshot.variables[id];
+  if (variable === undefined) throw new Error(`variable ${id} bound to ${field} was not captured`);
+  return variable;
+};
+
+/**
+ * Put back the paragraph spacing and indent bindings, run by run in text order, over the ranges
+ * paragraphRange gives. Bound over the run itself, a binding on a run that ended on its paragraph's
+ * "\n" also bound the next paragraph (measured, with a valid value as much as an invalid one), and
+ * nothing undid it. An empty paragraph still reaches the next one, so in text order each run
+ * settles what the one before it spread: a bound run is bound again, and an unbound run a binding
+ * reached gets its value back, which takes the binding off.
+ */
+const restoreParagraphBindings = (text: TextNode, snapshot: TextSnapshot): void => {
+  const fields = [...PARAGRAPH_BINDABLE].filter(f =>
+    snapshot.segments.some(seg => boundIdOf(seg, f) !== null),
+  ) as VariableBindableTextField[];
+  for (const seg of snapshot.segments) {
+    const range = paragraphRange(snapshot.characters, seg.start, seg.end);
+    if (range === null) continue;
+    const [start, end] = range;
+    for (const field of fields) {
+      const id = boundIdOf(seg, field);
+      if (id !== null) {
+        text.setRangeBoundVariable(start, end, field, capturedVariable(snapshot, id, field));
+        continue;
+      }
+      // Reached by an empty paragraph's binding just before it. A null binding does not take a
+      // paragraph binding off (measured); the literal does.
+      if (text.getRangeBoundVariable(start, end, field) === null) continue;
+      const value = seg[field];
+      if (typeof value !== 'number') continue;
+      if (field === 'paragraphSpacing') text.setRangeParagraphSpacing(start, end, value);
+      else text.setRangeParagraphIndent(start, end, value);
+    }
+  }
+};
+
+/**
+ * "No link" written over part of a text leaves the node reading its hyperlink as mixed though no
+ * run holds a link; only the same write over the whole text reads null again (both measured). A
+ * restore writes it over the runs it recorded — part of the text, under a paragraph snapshot — so
+ * when the node read null before and no run holds a link now, it goes over the whole text once
+ * more, which changes no run.
+ */
+const settleNoLink = (figmaCtx: typeof figma, text: TextLike, snapshot: TextSnapshot): void => {
+  if (text.type !== 'TEXT' || !snapshot.unlinked || text.characters.length === 0) return;
+  if ((text as TextNode).hyperlink !== figmaCtx.mixed) return;
+  const runs = (text as TextNode).getStyledTextSegments(['hyperlink']);
+  if (runs.every(run => run.hyperlink === null)) {
+    (text as TextNode).setRangeHyperlink(0, text.characters.length, null);
+  }
+};
+
+/**
  * Put a text node back exactly: characters, then every run's raw values, then the styles and
  * variable bindings those runs carried (a style or binding applied last wins over the raw value,
  * which is what they were doing before), then the node-level settings and the box.
@@ -492,6 +648,10 @@ export const restoreText = async (
     }
   }
   const bag = text as unknown as Bag;
+  // Text on a path draws no paragraph spacing or indent, so only a TEXT node needs the in-order pass.
+  const inOrder =
+    text.type === 'TEXT' &&
+    snapshot.segments.some(seg => [...PARAGRAPH_BINDABLE].some(f => boundIdOf(seg, f) !== null));
   for (const seg of snapshot.segments) {
     for (const [field, setter] of RANGE_WRITERS) {
       const value = seg[field];
@@ -513,11 +673,25 @@ export const restoreText = async (
         ) as unknown as Bag[];
         if (current.length === 1 && same(current[0]![field], value)) continue;
       }
-      (write as (start: number, end: number, value: unknown) => void).call(
-        text,
-        seg.start,
-        seg.end,
-        value,
+      const range =
+        text.type === 'TEXT' && SPILLS_PAST_PARAGRAPH.has(field)
+          ? paragraphRange(snapshot.characters, seg.start, seg.end)
+          : ([seg.start, seg.end] as const);
+      if (range === null) continue;
+      // A field this run binds goes back through the binding below, so a literal Figma refuses
+      // for it is skipped (see writeUnlessRebound).
+      const runBindings = (seg.boundVariables ?? {}) as Bag;
+      writeUnlessRebound(
+        () =>
+          (write as (start: number, end: number, value: unknown) => void).call(
+            text,
+            range[0],
+            range[1],
+            value,
+          ),
+        (BINDINGS_OF_FIELD[field] ?? []).some(
+          f => typeof (runBindings[f] as { id?: unknown } | undefined)?.id === 'string',
+        ),
       );
     }
   }
@@ -540,17 +714,20 @@ export const restoreText = async (
     }
     for (const [field, alias] of Object.entries((seg.boundVariables ?? {}) as Bag)) {
       const id = (alias as { id?: unknown }).id;
-      if (typeof id !== 'string') continue;
-      const variable = snapshot.variables[id];
-      if (variable === undefined) {
-        throw new Error(`variable ${id} bound to ${field} was not captured`);
-      }
-      text.setRangeBoundVariable(seg.start, seg.end, field as VariableBindableTextField, variable);
+      if (typeof id !== 'string' || (inOrder && PARAGRAPH_BINDABLE.has(field))) continue;
+      text.setRangeBoundVariable(
+        seg.start,
+        seg.end,
+        field as VariableBindableTextField,
+        capturedVariable(snapshot, id, field),
+      );
     }
   }
   /* eslint-enable no-await-in-loop */
+  if (inOrder) restoreParagraphBindings(text as TextNode, snapshot);
 
   rebind(text, snapshot.characters_binding);
+  settleNoLink(figmaCtx, text, snapshot);
 
   for (const k of TEXT_NODE_PROPS) writeIfDifferent(text, k, snapshot.node[k]);
   // The box — size, auto-resize and line clamp — is coupled, so it is restored as one: written a

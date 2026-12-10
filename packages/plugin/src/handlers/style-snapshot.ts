@@ -1,4 +1,11 @@
-import { loadFonts, same, writeIfDifferent } from './batch-snapshot.js';
+import {
+  BINDINGS_OF_FIELD,
+  loadFonts,
+  same,
+  writeBackIfDifferent,
+  writeIfDifferent,
+  writeUnlessRebound,
+} from './batch-snapshot.js';
 
 /**
  * What an update to a style can change, recorded so it can be put back — shared by batch rollback
@@ -28,7 +35,7 @@ export const snapshotStyle = (style: BaseStyle, fields: readonly string[]): Bag 
 
 /** Write back what a snapshot recorded, field by field, only where it differs. */
 export const restoreStyle = (style: BaseStyle, values: Bag): void => {
-  for (const [k, v] of Object.entries(values)) writeIfDifferent(style, k, v);
+  for (const [k, v] of Object.entries(values)) writeBackIfDifferent(style, k, v);
 };
 
 /** The recorded fields that do not hold their recorded value. */
@@ -148,7 +155,15 @@ export const restoreTextStyle = async (
         style.setBoundVariable(f, null);
     }
   }
-  for (const [k, v] of Object.entries(snapshot.values)) writeIfDifferent(style, k, v);
+  // A field the style binds goes back through the binding below, so a literal Figma refuses for it
+  // (a paragraph spacing or indent below 0, measured) is skipped (see writeUnlessRebound).
+  for (const [k, v] of Object.entries(snapshot.values)) {
+    writeUnlessRebound(
+      () => writeIfDifferent(style, k, v),
+      bindings !== undefined &&
+        (BINDINGS_OF_FIELD[k] ?? []).some(f => typeof bindings[f] === 'string'),
+    );
+  }
   if (bindings === undefined) return;
   /* eslint-disable no-await-in-loop -- a style has at most eight bindable fields */
   for (const f of TEXT_STYLE_BINDABLE) {

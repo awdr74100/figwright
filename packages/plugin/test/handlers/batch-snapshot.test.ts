@@ -473,7 +473,7 @@ describe('restoreText on text set along a path', () => {
     fontName: { family: 'Inter', style: 'Regular' },
     hyperlink: null,
   };
-  const fake = (type: 'TEXT' | 'TEXT_PATH') => {
+  const fake = (type: 'TEXT' | 'TEXT_PATH', linkNow: unknown = null) => {
     const setRangeHyperlink = vi.fn<(...args: unknown[]) => void>();
     const setRangeFontName = vi.fn<(...args: unknown[]) => void>();
     const node = {
@@ -489,7 +489,10 @@ describe('restoreText on text set along a path', () => {
         Object.fromEntries([
           ['start', 0],
           ['end', 5],
-          ...fields.map(f => [f, f in run ? (run as Record<string, unknown>)[f] : {}]),
+          ...fields.map(f => [
+            f,
+            f === 'hyperlink' ? linkNow : f in run ? (run as Record<string, unknown>)[f] : {},
+          ]),
         ]),
       ],
       getRangeTextStyleId: () => '',
@@ -509,6 +512,7 @@ describe('restoreText on text set along a path', () => {
       nodeBound: [],
       characters_binding: {},
       variables: {},
+      unlinked: true,
     };
     const figmaCtx = {
       mixed: Symbol('mixed'),
@@ -529,6 +533,28 @@ describe('restoreText on text set along a path', () => {
     await restoreText(t.figmaCtx, t.node as unknown as TextNode, t.snapshot);
     expect(t.setRangeHyperlink).toHaveBeenCalledWith(0, 5, null);
     expect(t.setRangeFontName).toHaveBeenCalled();
+  });
+
+  it('writes "no link" over the whole text when the node read null before and reads mixed now', async () => {
+    const t = fake('TEXT');
+    Object.assign(t.node, { hyperlink: (t.figmaCtx as { mixed: symbol }).mixed });
+    await restoreText(t.figmaCtx, t.node as unknown as TextNode, t.snapshot);
+    expect(t.setRangeHyperlink).toHaveBeenLastCalledWith(0, 'Round'.length, null);
+    expect(t.setRangeHyperlink).toHaveBeenCalledTimes(2);
+  });
+
+  it('leaves a mixed hyperlink alone when a run still holds a link, or the node was not unlinked', async () => {
+    const linked = fake('TEXT', { type: 'URL', value: 'https://example.com' });
+    Object.assign(linked.node, { hyperlink: (linked.figmaCtx as { mixed: symbol }).mixed });
+    await restoreText(linked.figmaCtx, linked.node as unknown as TextNode, linked.snapshot);
+    expect(linked.setRangeHyperlink).toHaveBeenCalledOnce();
+    const before = fake('TEXT');
+    Object.assign(before.node, { hyperlink: (before.figmaCtx as { mixed: symbol }).mixed });
+    await restoreText(before.figmaCtx, before.node as unknown as TextNode, {
+      ...before.snapshot,
+      unlinked: false,
+    });
+    expect(before.setRangeHyperlink).toHaveBeenCalledOnce();
   });
 });
 

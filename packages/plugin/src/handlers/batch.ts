@@ -40,6 +40,7 @@ import {
   type TextSnapshot,
   unbindAdded,
   writeIfDifferent,
+  writeUnlessRebound,
 } from './batch-snapshot.js';
 import { resolveSharedParent } from './boolean-nodes.js';
 import { propertyDisplayName, resolveComponentOwner } from './component-property.js';
@@ -1140,7 +1141,10 @@ export const undoAutoLayout = async (
   // A layout field is only writable while the frame is in a mode that has it: back into a mode
   // that uses them, set the mode first; back to NONE, write them while the mode still allows it.
   if (s.mode !== 'NONE') writeIfDifferent(frame, 'layoutMode', s.mode);
-  for (const [k, v] of Object.entries(s.values)) writeIfDifferent(frame, k, v);
+  // A padding or gap bound to a value Figma refuses as a literal goes back through rebind below.
+  for (const [k, v] of Object.entries(s.values)) {
+    writeUnlessRebound(() => writeIfDifferent(frame, k, v), (s.bindings[k] ?? null) !== null);
+  }
   const unchecked: string[] = [];
   restoreGridTracks(frame, s.grid, unchecked);
   if (s.mode === 'NONE') writeIfDifferent(frame, 'layoutMode', 'NONE');
