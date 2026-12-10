@@ -7,7 +7,7 @@ import {
   restoreDocumentation,
   snapshotDocumentation,
 } from '../documentation.js';
-import { readTracks, TRACKS_UNREAD } from '../grid-tracks.js';
+import { GRID_TRACKS_OF, readTracks, TRACKS_UNREAD } from '../grid-tracks.js';
 import { findMeasurement } from '../measurements.js';
 import { ownValue } from '../own-value.js';
 import { isRuntimeSpent } from '../runtime-ids.js';
@@ -52,7 +52,6 @@ import {
   toPlainJson,
 } from './motion-shared.js';
 import { resolveDocumentedComponent } from './set-component-documentation.js';
-import { GRID_TRACKS_OF } from './set-layout-props.js';
 import {
   keyframeDepthOf,
   assertKeyframeDepthTarget,
@@ -1064,7 +1063,7 @@ const restoreChildren = (children: (SceneNode | null)[], snapshots: GeometrySnap
   }
 };
 
-interface AutoLayoutState {
+export interface AutoLayoutState {
   id: string;
   mode: string;
   values: Bag;
@@ -1073,6 +1072,97 @@ interface AutoLayoutState {
   frame: GeometrySnapshot;
   children: GeometrySnapshot[];
 }
+
+/**
+ * Set_auto_layout's snapshot, shared with its handler, which puts it back when Figma refuses a
+ * write part-way. With `tracks` false a grid's track sizes are left unread — each read spends the
+ * plugin session's callback ids (grid-tracks.ts) — for a write that cannot change them; the undo
+ * then leaves them as they are. `unread` is true when they were wanted and could not be read. With
+ * `children` 'absolute' only the children placed by constraints are recorded: for a write that
+ * keeps the layout mode, the layout re-derives every in-flow child exactly once its fields are back
+ * (measured), and recording each box costs about 0.2 ms a child.
+ */
+export const captureAutoLayout = async (
+  figmaCtx: typeof figma,
+  id: string,
+  frame: FrameNode,
+  tracks: boolean,
+  children: 'all' | 'absolute' = 'all',
+): Promise<{ state: AutoLayoutState; unread: boolean }> => {
+  const bag = frame as unknown as Bag;
+  const values: Bag = {};
+  for (const k of AUTO_LAYOUT_PROPS) if (k in frame) values[k] = bag[k];
+  const grid: Bag = {};
+  let unread = false;
+  if (frame.layoutMode === 'GRID') {
+    for (const k of GRID_PROPS) if (!isTrackSizes(k)) grid[k] = toPlainJson(bag[k]);
+    // Track sizes are objects with setters; keep plain copies.
+    if (tracks) {
+      const sizes = readTracks(() => ({
+        rows: toPlainJson(bag.gridRowSizes),
+        columns: toPlainJson(bag.gridColumnSizes),
+      }));
+      if (sizes === TRACKS_UNREAD) {
+        unread = true;
+      } else {
+        grid.gridRowSizes = sizes.rows;
+        grid.gridColumnSizes = sizes.columns;
+      }
+    }
+    for (const k of GRID_MODES) if (k in frame) grid[k] = bag[k];
+  }
+  const state: AutoLayoutState = {
+    id,
+    mode: frame.layoutMode,
+    values,
+    grid,
+    bindings: await captureBindings(figmaCtx, frame, AUTO_LAYOUT_BINDINGS),
+    frame: captureGeometry(frame),
+    children: (children === 'all'
+      ? frame.children
+      : frame.children.filter(
+          child => (child as { layoutPositioning?: unknown }).layoutPositioning === 'ABSOLUTE',
+        )
+    ).map(captureGeometry),
+  };
+  return { state, unread };
+};
+
+/** Put a set_auto_layout snapshot back; resolves to a note on what could not be checked, if any. */
+export const undoAutoLayout = async (
+  figmaCtx: typeof figma,
+  s: AutoLayoutState,
+): Promise<string | undefined> => {
+  const node = await live(figmaCtx, s.id);
+  if (node === null) return undefined;
+  const frame = node as FrameNode;
+  unbindAdded(frame, s.bindings);
+  // A layout field is only writable while the frame is in a mode that has it: back into a mode
+  // that uses them, set the mode first; back to NONE, write them while the mode still allows it.
+  if (s.mode !== 'NONE') writeIfDifferent(frame, 'layoutMode', s.mode);
+  for (const [k, v] of Object.entries(s.values)) writeIfDifferent(frame, k, v);
+  const unchecked: string[] = [];
+  restoreGridTracks(frame, s.grid, unchecked);
+  if (s.mode === 'NONE') writeIfDifferent(frame, 'layoutMode', 'NONE');
+  restoreGeometry(frame, s.frame);
+  const children = await Promise.all(s.children.map(async c => live(figmaCtx, c.id)));
+  restoreChildren(children as (SceneNode | null)[], s.children);
+  finishGrid(frame, s.grid, unchecked);
+  // Back under MANUAL, the cells Figma remembered are not all there: a column cut while the grid
+  // flowed drops the memory of every child it displaced (measured: such a child came back with
+  // no cell). The snapshot holds each one's cell, so place the children once more.
+  if (s.grid.gridItemsPositioning === 'MANUAL') {
+    restoreChildren(children as (SceneNode | null)[], s.children);
+  }
+  rebind(frame, s.bindings);
+  if (unchecked.length > 0) {
+    return (
+      `${unchecked.join(' / ')} of grid ${s.id} not checked — this plugin session can no ` +
+      `longer read grid tracks, so they were left as they are. ${GRID_TRACKS_REOPEN}`
+    );
+  }
+  return undefined;
+};
 
 /**
  * Set_auto_layout. Turning auto-layout on re-sizes the frame (an axis goes HUG) and re-places every
@@ -1086,79 +1176,25 @@ const autoLayoutInverse: BatchInverse = {
     if (!('layoutMode' in node)) {
       throw new Error(`batch/set_auto_layout: node ${id} has no auto layout`);
     }
-    const frame = node as FrameNode;
-    const bag = frame as unknown as Bag;
-    const values: Bag = {};
-    for (const k of AUTO_LAYOUT_PROPS) if (k in frame) values[k] = bag[k];
-    const grid: Bag = {};
-    if (frame.layoutMode === 'GRID') {
-      for (const k of GRID_PROPS) if (!isTrackSizes(k)) grid[k] = toPlainJson(bag[k]);
-      // Track sizes are objects with setters; keep plain copies. A grid whose tracks this session
-      // can no longer read (grid-tracks.ts) could not be put back, so the batch is refused before
-      // anything runs.
-      const sizes = readTracks(() => ({
-        rows: toPlainJson(bag.gridRowSizes),
-        columns: toPlainJson(bag.gridColumnSizes),
-      }));
-      if (sizes === TRACKS_UNREAD) {
-        throw new Error(
-          `batch/set_auto_layout: node ${id} is a grid whose track sizes this plugin session can no ` +
-            'longer read, so the batch could not be undone exactly and was not applied. ' +
-            GRID_TRACKS_REOPEN,
-        );
-      }
-      grid.gridRowSizes = sizes.rows;
-      grid.gridColumnSizes = sizes.columns;
-      for (const k of GRID_MODES) if (k in frame) grid[k] = bag[k];
-    }
-    const state: AutoLayoutState = {
-      id,
-      mode: frame.layoutMode,
-      values,
-      grid,
-      bindings: await captureBindings(figmaCtx, frame, AUTO_LAYOUT_BINDINGS),
-      frame: captureGeometry(frame),
-      children: frame.children.map(captureGeometry),
-    };
-    return state;
-  },
-  async undo(figmaCtx, _params, captured) {
-    const s = captured as AutoLayoutState;
-    const node = await live(figmaCtx, s.id);
-    if (node === null) return undefined;
-    const frame = node as FrameNode;
-    unbindAdded(frame, s.bindings);
-    // A layout field is only writable while the frame is in a mode that has it: back into a mode
-    // that uses them, set the mode first; back to NONE, write them while the mode still allows it.
-    if (s.mode !== 'NONE') writeIfDifferent(frame, 'layoutMode', s.mode);
-    for (const [k, v] of Object.entries(s.values)) writeIfDifferent(frame, k, v);
-    const unchecked: string[] = [];
-    restoreGridTracks(frame, s.grid, unchecked);
-    if (s.mode === 'NONE') writeIfDifferent(frame, 'layoutMode', 'NONE');
-    restoreGeometry(frame, s.frame);
-    const children = await Promise.all(s.children.map(async c => live(figmaCtx, c.id)));
-    restoreChildren(children as (SceneNode | null)[], s.children);
-    finishGrid(frame, s.grid, unchecked);
-    // Back under MANUAL, the cells Figma remembered are not all there: a column cut while the grid
-    // flowed drops the memory of every child it displaced (measured: such a child came back with
-    // no cell). The snapshot holds each one's cell, so place the children once more.
-    if (s.grid.gridItemsPositioning === 'MANUAL') {
-      restoreChildren(children as (SceneNode | null)[], s.children);
-    }
-    rebind(frame, s.bindings);
-    if (unchecked.length > 0) {
-      return (
-        `${unchecked.join(' / ')} of grid ${s.id} not checked — this plugin session can no ` +
-        `longer read grid tracks, so they were left as they are. ${GRID_TRACKS_REOPEN}`
+    const { state, unread } = await captureAutoLayout(figmaCtx, id, node as FrameNode, true);
+    // A grid whose tracks this session can no longer read (grid-tracks.ts) could not be put back,
+    // so the batch is refused before anything runs.
+    if (unread) {
+      throw new Error(
+        `batch/set_auto_layout: node ${id} is a grid whose track sizes this plugin session can no ` +
+          'longer read, so the batch could not be undone exactly and was not applied. ' +
+          GRID_TRACKS_REOPEN,
       );
     }
-    return undefined;
+    return state;
   },
+  undo: async (figmaCtx, _params, captured) =>
+    undoAutoLayout(figmaCtx, captured as AutoLayoutState),
   touches: (_params, captured) => [(captured as AutoLayoutState).id],
   resizes: (_params, captured) => [(captured as AutoLayoutState).id],
 };
 
-interface GeometryState {
+export interface GeometryState {
   id: string;
   geometry: GeometrySnapshot;
   bindings: BindingSnapshot;
@@ -1193,6 +1229,63 @@ const hugTracks = (node: BaseNode, params: unknown): Record<string, unknown> | u
 };
 
 /** Set_layout_props writes sizing, grow/align, positioning and min/max — the box, whole. */
+/**
+ * Set_layout_props's snapshot, shared with its handler, which puts it back when Figma refuses a
+ * write part-way: the node's box, clipsContent, the variables bound to its bounds and size, and the
+ * grid tracks its HUG can rewrite (hugTracks).
+ */
+export const captureLayoutProps = async (
+  figmaCtx: typeof figma,
+  id: string,
+  node: BaseNode,
+  params: unknown,
+): Promise<GeometryState> => {
+  const tracks = hugTracks(node, params);
+  return {
+    id,
+    ...(tracks !== undefined && { tracks }),
+    geometry: captureGeometry(node as SceneNode),
+    props: await captureProps(figmaCtx, node, ['clipsContent']),
+    bindings: await captureBindings(figmaCtx, node, [
+      'minWidth',
+      'maxWidth',
+      'minHeight',
+      'maxHeight',
+      'width',
+      'height',
+    ]),
+  };
+};
+
+/** Put a set_layout_props snapshot back; resolves to a note on what went unchecked, if any. */
+export const undoLayoutProps = async (
+  figmaCtx: typeof figma,
+  state: GeometryState,
+): Promise<string | undefined> => {
+  const { id, geometry, bindings, props, tracks } = state;
+  const node = await live(figmaCtx, id);
+  if (node === null) return undefined;
+  unbindAdded(node, bindings);
+  restoreGeometry(node as SceneNode, geometry);
+  await restoreProps(node, props);
+  // Once the sizing is back. Either order lands the same (measured): putting the sizing back
+  // turns no track, and Figma keeps a FLEX track written to an axis that still hugs.
+  const unchecked: string[] = [];
+  for (const [key, value] of Object.entries(tracks ?? {})) {
+    if (value === null) unchecked.push(key);
+    else writeGridProp(node as FrameNode, key, value, unchecked);
+  }
+  rebind(node, bindings);
+  if (unchecked.length > 0) {
+    return isRuntimeSpent()
+      ? `${unchecked.join(' / ')} of grid ${id} not checked — this plugin session can no ` +
+          `longer read grid tracks, so they were left as they are. ${GRID_TRACKS_REOPEN}`
+      : `${unchecked.join(' / ')} of grid ${id} not checked — they could not be read, so ` +
+          'they were left as they are';
+  }
+  return undefined;
+};
+
 const layoutPropsInverse: BatchInverse = {
   async capture(figmaCtx, params) {
     const id = stringParam(params, 'nodeId', 'set_layout_props');
@@ -1200,47 +1293,9 @@ const layoutPropsInverse: BatchInverse = {
     if (!('layoutAlign' in node)) {
       throw new Error(`batch/set_layout_props: node ${id} has no auto-layout child properties`);
     }
-    const tracks = hugTracks(node, params);
-    const state: GeometryState = {
-      id,
-      ...(tracks !== undefined && { tracks }),
-      geometry: captureGeometry(node as SceneNode),
-      props: await captureProps(figmaCtx, node, ['clipsContent']),
-      bindings: await captureBindings(figmaCtx, node, [
-        'minWidth',
-        'maxWidth',
-        'minHeight',
-        'maxHeight',
-        'width',
-        'height',
-      ]),
-    };
-    return state;
+    return captureLayoutProps(figmaCtx, id, node, params);
   },
-  async undo(figmaCtx, _params, captured) {
-    const { id, geometry, bindings, props, tracks } = captured as GeometryState;
-    const node = await live(figmaCtx, id);
-    if (node === null) return undefined;
-    unbindAdded(node, bindings);
-    restoreGeometry(node as SceneNode, geometry);
-    await restoreProps(node, props);
-    // Once the sizing is back. Either order lands the same (measured): putting the sizing back
-    // turns no track, and Figma keeps a FLEX track written to an axis that still hugs.
-    const unchecked: string[] = [];
-    for (const [key, value] of Object.entries(tracks ?? {})) {
-      if (value === null) unchecked.push(key);
-      else writeGridProp(node as FrameNode, key, value, unchecked);
-    }
-    rebind(node, bindings);
-    if (unchecked.length > 0) {
-      return isRuntimeSpent()
-        ? `${unchecked.join(' / ')} of grid ${id} not checked — this plugin session can no ` +
-            `longer read grid tracks, so they were left as they are. ${GRID_TRACKS_REOPEN}`
-        : `${unchecked.join(' / ')} of grid ${id} not checked — they could not be read, so ` +
-            'they were left as they are';
-    }
-    return undefined;
-  },
+  undo: async (figmaCtx, _params, captured) => undoLayoutProps(figmaCtx, captured as GeometryState),
   touches: (_params, captured) => [(captured as GeometryState).id],
   resizes: (_params, captured) => [(captured as GeometryState).id],
 };

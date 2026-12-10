@@ -74,3 +74,9 @@ export const readGridTrackSizes = (grid: {
 export const resetGridTrackReadsForTests = (): void => {
   resetRuntimeForTests();
 };
+
+/** The tracks a grid's sizing on each axis governs: its width the columns, its height the rows. */
+export const GRID_TRACKS_OF = {
+  layoutSizingHorizontal: 'gridColumnSizes',
+  layoutSizingVertical: 'gridRowSizes',
+} as const;

@@ -159,4 +159,39 @@ describe('set_strokes handler', () => {
     ).rejects.toThrow(message);
     expect(node.strokes).toEqual([]);
   });
+
+  // Measured on main: each was refused with the strokes already replaced.
+  describe('refused before any write', () => {
+    const paint = [{ type: 'SOLID', visible: true, opacity: 1, color: { r: 1, g: 0, b: 0 } }];
+    it.each([
+      [
+        'per-side weights on a node without them',
+        { id: '1:1', type: 'ELLIPSE', strokes: [] as unknown, strokeWeight: 1 },
+        { strokeTopWeight: 3 },
+        'set_strokes: node 1:1 does not support per-side stroke weights',
+      ],
+      [
+        'a negative per-side weight',
+        { id: '1:1', type: 'RECTANGLE', strokes: [] as unknown, strokeTopWeight: 0 },
+        { strokeTopWeight: -1 },
+        'set_strokes: strokeTopWeight must be a non-negative number',
+      ],
+      [
+        'a negative dash length',
+        { id: '1:1', type: 'RECTANGLE', strokes: [] as unknown, dashPattern: [] as number[] },
+        { dashPattern: [-2, 3] },
+        'set_strokes: dashPattern lengths must be 0 or more',
+      ],
+    ])('%s', async (_, node, args, message) => {
+      const before = JSON.stringify(node);
+      await expect(
+        createSetStrokesHandler(fakeFigma({ '1:1': node }))({
+          nodeId: '1:1',
+          strokes: paint,
+          ...args,
+        }),
+      ).rejects.toThrow(message);
+      expect(JSON.stringify(node)).toBe(before);
+    });
+  });
 });

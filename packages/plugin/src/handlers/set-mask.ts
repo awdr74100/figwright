@@ -2,6 +2,9 @@ import type { MutateResult } from '@figwright/shared';
 
 import type { SandboxToolHandler } from '../dispatcher.js';
 
+/** The mask types Figma takes (its MaskType; measured: each taken, GEOMETRY refused). */
+const MASK_TYPES: ReadonlySet<string> = new Set(['ALPHA', 'VECTOR', 'LUMINANCE']);
+
 export const createSetMaskHandler =
   (figmaCtx: typeof figma): SandboxToolHandler =>
   async params => {
@@ -12,11 +15,16 @@ export const createSetMaskHandler =
     if (node === null || !('isMask' in node)) {
       throw new Error(`set_mask: node ${p.nodeId} not found or cannot be a mask`);
     }
-    (node as { isMask: boolean }).isMask = p.isMask;
-    // maskType only matters while masking; set it when enabling and the node exposes it.
-    if (p.isMask && typeof p.maskType === 'string' && 'maskType' in node) {
-      (node as { maskType: MaskType }).maskType = p.maskType as MaskType;
+    // maskType only matters while masking; set it when enabling and the node exposes it. Figma takes
+    // only these three, so anything else is refused before isMask is written — refused after it,
+    // the node was left a mask (measured on main, where the schema offered a GEOMETRY Figma has
+    // never had).
+    const setsType = p.isMask && typeof p.maskType === 'string' && 'maskType' in node;
+    if (setsType && !MASK_TYPES.has(p.maskType as string)) {
+      throw new TypeError('set_mask: maskType must be ALPHA, VECTOR or LUMINANCE');
     }
+    (node as { isMask: boolean }).isMask = p.isMask;
+    if (setsType) (node as { maskType: MaskType }).maskType = p.maskType as MaskType;
     const result: MutateResult = { ok: true, nodeId: node.id };
     return result;
   };

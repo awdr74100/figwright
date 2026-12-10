@@ -1,6 +1,7 @@
 import type { UpdateCollectionResult } from '@figwright/shared';
 
 import type { SandboxToolHandler } from '../dispatcher.js';
+import { putBackOnFailure } from './put-back.js';
 
 /** One validated mode rename: the id is known to exist on the collection it came with. */
 interface ModeRename {
@@ -47,6 +48,15 @@ const parseModes = (raw: unknown, collection: VariableCollection): ModeRename[] 
     seen.add(m.modeId);
     return { modeId: m.modeId, name: m.name };
   });
+};
+
+/** Run one put-back step; a failure is reported afterwards as what still differs. */
+const attempt = (step: () => void): void => {
+  try {
+    step();
+  } catch {
+    // Reported as what still differs.
+  }
 };
 
 /**
@@ -101,15 +111,57 @@ export const createUpdateVariableCollectionHandler =
 
     const renames = parseModes(p.modes, collection);
 
-    if (typeof p.name === 'string') renameCollection(collection, p.name);
-    for (const rename of renames) collection.renameMode(rename.modeId, rename.name);
-    // Last: Figma refuses it on no content (measured), so nothing before it is left for it to undo.
-    if (
-      typeof p.hiddenFromPublishing === 'boolean' &&
-      collection.hiddenFromPublishing !== p.hiddenFromPublishing
-    ) {
-      collection.hiddenFromPublishing = p.hiddenFromPublishing;
-    }
+    // Figma can refuse a mode name after the collection and the modes before it were renamed
+    // (measured: 41 ASCII characters, 40 CJK characters and 20 emoji were each refused as "cannot
+    // exceed 40 characters", where 40 ASCII characters were taken). A refusal puts back every name
+    // and the publishing flag as they were, and rethrows.
+    const before = {
+      name: collection.name,
+      hidden: collection.hiddenFromPublishing,
+      modes: collection.modes.map(mode => ({ modeId: mode.modeId, name: mode.name })),
+    };
+    await putBackOnFailure(
+      () => {
+        if (typeof p.name === 'string') renameCollection(collection, p.name);
+        for (const rename of renames) collection.renameMode(rename.modeId, rename.name);
+        // Last, so a name Figma refuses above leaves it unwritten.
+        if (
+          typeof p.hiddenFromPublishing === 'boolean' &&
+          collection.hiddenFromPublishing !== p.hiddenFromPublishing
+        ) {
+          collection.hiddenFromPublishing = p.hiddenFromPublishing;
+        }
+      },
+      () => {
+        // Each step on its own, so one Figma refuses cannot keep the rest from going back; what
+        // still differs is named below.
+        attempt(() => renameCollection(collection, before.name));
+        for (const mode of before.modes) {
+          const now = collection.modes.find(m => m.modeId === mode.modeId);
+          if (now !== undefined && now.name !== mode.name) {
+            attempt(() => collection.renameMode(mode.modeId, mode.name));
+          }
+        }
+        if (collection.hiddenFromPublishing !== before.hidden) {
+          attempt(() => {
+            collection.hiddenFromPublishing = before.hidden;
+          });
+        }
+        const left = [
+          ...(collection.name === before.name ? [] : ['its name']),
+          ...before.modes
+            .filter(
+              mode => collection.modes.find(m => m.modeId === mode.modeId)?.name !== mode.name,
+            )
+            .map(mode => `mode ${mode.modeId}'s name`),
+          ...(collection.hiddenFromPublishing === before.hidden ? [] : ['hiddenFromPublishing']),
+        ];
+        return left.length === 0
+          ? undefined
+          : `${left.join(', ')} ${left.length === 1 ? 'still differs' : 'still differ'}`;
+      },
+      'collection',
+    );
 
     const result: UpdateCollectionResult = {
       ok: true,

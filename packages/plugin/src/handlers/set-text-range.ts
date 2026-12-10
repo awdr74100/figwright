@@ -1,8 +1,10 @@
 import type { MutateResult, SerializedLineHeight, SerializedPaint } from '@figwright/shared';
 
 import type { SandboxToolHandler } from '../dispatcher.js';
+import { captureText, restoreText, type TextSnapshot } from './batch-snapshot.js';
 import { toFigmaPaintsBound } from './bindings.js';
 import { toFigmaFontName, toFigmaLineHeight } from './convert.js';
+import { putBackOnFailure } from './put-back.js';
 import { isTextLike, NOT_ON_A_PATH, unsupportedOnPath } from './text-like.js';
 import { captionHint } from './text-sublayer.js';
 
@@ -116,82 +118,109 @@ export const createSetTextRangeHandler =
     });
     await Promise.all(uniqueFonts.map(f => figmaCtx.loadFontAsync(f)));
 
-    /* eslint-disable no-await-in-loop -- ranges apply in order (a later range overrides an earlier
-       one on overlap), and within a range the async style/variable bindings must land after the
-       direct values, so these awaits are intentionally sequential. */
-    for (const r of ranges) {
-      const { start, end } = r;
-      // Direct values first.
-      const font = rangeFonts.get(r);
-      if (font !== undefined) text.setRangeFontName(start, end, font);
-      if (r.fontSize !== undefined) text.setRangeFontSize(start, end, r.fontSize);
-      // A run's paints carry their own bindings, exactly like a node's — distinct from the
-      // range-level `boundVariables` applied below, which binds a field on the run itself.
-      if (r.fills !== undefined) {
-        text.setRangeFills(
-          start,
-          end,
-          await toFigmaPaintsBound(figmaCtx, r.fills, 'set_text_range'),
-        );
-      }
-      if (r.textDecoration !== undefined) {
-        text.setRangeTextDecoration(start, end, r.textDecoration as TextDecoration);
-      }
-      if (r.textCase !== undefined) text.setRangeTextCase(start, end, r.textCase as TextCase);
-      if (r.lineHeight !== undefined) {
-        text.setRangeLineHeight(start, end, toFigmaLineHeight(r.lineHeight));
-      }
-      if (r.letterSpacing !== undefined) {
-        text.setRangeLetterSpacing(start, end, r.letterSpacing as LetterSpacing);
-      }
-      if (r.hyperlink !== undefined) {
-        text.setRangeHyperlink(start, end, r.hyperlink as HyperlinkTarget | null);
-      }
-      if (r.listOptions !== undefined) {
-        text.setRangeListOptions(start, end, { type: r.listOptions as TextListOptions['type'] });
-      }
-      if (r.indentation !== undefined) text.setRangeIndentation(start, end, r.indentation);
-      // Paragraph-scoped, unlike every other field here: Figma applies it to whole paragraphs the
-      // range touches, so a range covering one character still restyles that character's paragraph.
-      if (r.textWrapStyle !== undefined) {
-        text.setRangeTextWrapStyle(start, end, r.textWrapStyle as TextWrapStyle);
-      }
-      // Design-system bindings: shared styles (async setters), then variable bindings last so a bound
-      // variable wins over a direct value set on the same field above.
-      // The face this style carries is not preloaded above, and does not need to be — the async
-      // style-id setters load what they need themselves (see apply-style-to-node.ts, where the same
-      // thing was checked against a real file with nothing loaded at all).
-      if (r.textStyleId !== undefined)
-        await text.setRangeTextStyleIdAsync(start, end, r.textStyleId);
-      if (r.fillStyleId !== undefined)
-        await text.setRangeFillStyleIdAsync(start, end, r.fillStyleId);
-      if (r.boundVariables !== undefined) {
-        for (const [field, variableId] of Object.entries(r.boundVariables)) {
-          let variable: Variable | null = null;
-          if (typeof variableId === 'string') {
-            variable = await figmaCtx.variables.getVariableByIdAsync(variableId);
-            if (variable === null) {
-              throw new Error(`set_text_range: variable ${variableId} not found`);
+    // Ranges apply one after another, and Figma can refuse one after the earlier ones have landed —
+    // a style or variable that does not exist, a variable of the wrong type for its field, a size
+    // below 1, a link to a missing node (all measured). The text is snapshot first — batch's own
+    // snapshot for a text (every run's style, its variables and fonts) — and put back on a refusal.
+    // If the snapshot cannot be taken the call goes ahead as before, without the put-back.
+    let before: TextSnapshot | null = null;
+    try {
+      before = await captureText(figmaCtx, text);
+    } catch {
+      before = null;
+    }
+
+    await putBackOnFailure(
+      async () => {
+        /* eslint-disable no-await-in-loop -- ranges apply in order (a later range overrides an
+           earlier one on overlap), and within a range the async style/variable bindings must land
+           after the direct values, so these awaits are intentionally sequential. */
+        for (const r of ranges) {
+          const { start, end } = r;
+          // Direct values first.
+          const font = rangeFonts.get(r);
+          if (font !== undefined) text.setRangeFontName(start, end, font);
+          if (r.fontSize !== undefined) text.setRangeFontSize(start, end, r.fontSize);
+          // A run's paints carry their own bindings, exactly like a node's — distinct from the
+          // range-level `boundVariables` applied below, which binds a field on the run itself.
+          if (r.fills !== undefined) {
+            text.setRangeFills(
+              start,
+              end,
+              await toFigmaPaintsBound(figmaCtx, r.fills, 'set_text_range'),
+            );
+          }
+          if (r.textDecoration !== undefined) {
+            text.setRangeTextDecoration(start, end, r.textDecoration as TextDecoration);
+          }
+          if (r.textCase !== undefined) text.setRangeTextCase(start, end, r.textCase as TextCase);
+          if (r.lineHeight !== undefined) {
+            text.setRangeLineHeight(start, end, toFigmaLineHeight(r.lineHeight));
+          }
+          if (r.letterSpacing !== undefined) {
+            text.setRangeLetterSpacing(start, end, r.letterSpacing as LetterSpacing);
+          }
+          if (r.hyperlink !== undefined) {
+            text.setRangeHyperlink(start, end, r.hyperlink as HyperlinkTarget | null);
+          }
+          if (r.listOptions !== undefined) {
+            text.setRangeListOptions(start, end, {
+              type: r.listOptions as TextListOptions['type'],
+            });
+          }
+          if (r.indentation !== undefined) text.setRangeIndentation(start, end, r.indentation);
+          // Paragraph-scoped, unlike every other field here: Figma applies it to whole paragraphs
+          // the range touches, so a range covering one character still restyles that character's
+          // paragraph.
+          if (r.textWrapStyle !== undefined) {
+            text.setRangeTextWrapStyle(start, end, r.textWrapStyle as TextWrapStyle);
+          }
+          // Design-system bindings: shared styles (async setters), then variable bindings last so a
+          // bound variable wins over a direct value set on the same field above. The face this
+          // style carries is not preloaded above, and does not need to be — the async style-id
+          // setters load what they need themselves (see apply-style-to-node.ts, where the same
+          // thing was checked against a real file with nothing loaded at all).
+          if (r.textStyleId !== undefined)
+            await text.setRangeTextStyleIdAsync(start, end, r.textStyleId);
+          if (r.fillStyleId !== undefined)
+            await text.setRangeFillStyleIdAsync(start, end, r.fillStyleId);
+          if (r.boundVariables !== undefined) {
+            for (const [field, variableId] of Object.entries(r.boundVariables)) {
+              let variable: Variable | null = null;
+              if (typeof variableId === 'string') {
+                variable = await figmaCtx.variables.getVariableByIdAsync(variableId);
+                if (variable === null) {
+                  throw new Error(`set_text_range: variable ${variableId} not found`);
+                }
+              }
+              if (field === 'fills') {
+                // A colour binding lives on the paint, not the node/run — setRangeBoundVariable
+                // rejects `fills`. Bind the variable onto the run's current fill via
+                // setBoundVariableForPaint (the range analogue of bind_variable_to_paint),
+                // preserving its colour, and write it back.
+                const current = text.getRangeFills(start, end);
+                const base: SolidPaint =
+                  Array.isArray(current) && current[0]?.type === 'SOLID'
+                    ? current[0]
+                    : { type: 'SOLID', color: { r: 0, g: 0, b: 0 } };
+                const bound = figmaCtx.variables.setBoundVariableForPaint(base, 'color', variable);
+                text.setRangeFills(start, end, [bound]);
+              } else {
+                text.setRangeBoundVariable(
+                  start,
+                  end,
+                  field as VariableBindableTextField,
+                  variable,
+                );
+              }
             }
           }
-          if (field === 'fills') {
-            // A colour binding lives on the paint, not the node/run — setRangeBoundVariable rejects
-            // `fills`. Bind the variable onto the run's current fill via setBoundVariableForPaint
-            // (the range analogue of bind_variable_to_paint), preserving its colour, and write it back.
-            const current = text.getRangeFills(start, end);
-            const base: SolidPaint =
-              Array.isArray(current) && current[0]?.type === 'SOLID'
-                ? current[0]
-                : { type: 'SOLID', color: { r: 0, g: 0, b: 0 } };
-            const bound = figmaCtx.variables.setBoundVariableForPaint(base, 'color', variable);
-            text.setRangeFills(start, end, [bound]);
-          } else {
-            text.setRangeBoundVariable(start, end, field as VariableBindableTextField, variable);
-          }
         }
-      }
-    }
-    /* eslint-enable no-await-in-loop */
+        /* eslint-enable no-await-in-loop */
+      },
+      before === null ? null : async () => restoreText(figmaCtx, text, before!),
+      'text',
+    );
 
     const result: MutateResult = { ok: true, nodeId: text.id };
     return result;

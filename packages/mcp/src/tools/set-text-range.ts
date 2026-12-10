@@ -14,7 +14,7 @@ const rangeSchema = z.object({
   start: z.number().describe('Start char offset (inclusive)'),
   end: z.number().describe('End char offset (exclusive)'),
   fontName: fontNameSchema.optional(),
-  fontSize: z.number().optional(),
+  fontSize: z.number().min(1).optional(),
   fills: z
     .array(paintItemSchema)
     .optional()
