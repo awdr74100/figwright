@@ -1,7 +1,7 @@
 import type { MutateResult, SerializedLineHeight, SerializedPaint } from '@figwright/shared';
 
 import type { SandboxToolHandler } from '../dispatcher.js';
-import { captureText, restoreText, type TextSnapshot } from './batch-snapshot.js';
+import { captureText, restoreText, type TextSnapshot, type TextSpan } from './batch-snapshot.js';
 import { toFigmaPaintsBound } from './bindings.js';
 import { toFigmaFontName, toFigmaLineHeight } from './convert.js';
 import { putBackOnFailure } from './put-back.js';
@@ -26,6 +26,36 @@ interface RangeInput {
   fillStyleId?: string;
   boundVariables?: Record<string, string | null>;
 }
+
+/**
+ * The characters a set of ranges can restyle: each range widened to the whole paragraphs it
+ * touches, then merged. Most run fields stay inside their range, but the paragraph-scoped ones —
+ * listOptions, indentation, textWrapStyle, and a paragraphSpacing or paragraphIndent binding —
+ * restyle every paragraph the range touches. A paragraph ends with its "\n", and a range that ends
+ * on that "\n" restyles the paragraph after it as well; a range that starts a paragraph does not
+ * reach back. Nothing reaches further (measured for every field and binding this tool writes, on
+ * ranges inside, across and at the edges of paragraphs, and around empty and leading paragraphs).
+ */
+export const paragraphsOf = (
+  characters: string,
+  ranges: readonly { start: number; end: number }[],
+): TextSpan[] => {
+  const widened = ranges
+    .map(({ start, end }) => {
+      // lastIndexOf clamps a negative fromIndex to 0, which would find a "\n" at 0 for start 0.
+      const from = start === 0 ? 0 : characters.lastIndexOf('\n', start - 1) + 1;
+      const next = characters.indexOf('\n', end);
+      return { start: from, end: next === -1 ? characters.length : next + 1 };
+    })
+    .toSorted((a, b) => a.start - b.start);
+  const merged: TextSpan[] = [];
+  for (const span of widened) {
+    const last = merged.at(-1);
+    if (last !== undefined && span.start <= last.end) last.end = Math.max(last.end, span.end);
+    else merged.push({ ...span });
+  }
+  return merged;
+};
 
 /**
  * Style character ranges of a TEXT node — the write-side mirror of a read segment. Every per-run
@@ -125,7 +155,7 @@ export const createSetTextRangeHandler =
     // If the snapshot cannot be taken the call goes ahead as before, without the put-back.
     let before: TextSnapshot | null = null;
     try {
-      before = await captureText(figmaCtx, text);
+      before = await captureText(figmaCtx, text, paragraphsOf(text.characters, ranges));
     } catch {
       before = null;
     }

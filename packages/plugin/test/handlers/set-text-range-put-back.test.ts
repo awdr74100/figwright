@@ -11,7 +11,8 @@ vi.mock('../../src/handlers/batch-snapshot.js', async importOriginal => ({
   restoreText: async (...a: unknown[]) => restoreText(...a),
 }));
 
-const { createSetTextRangeHandler } = await import('../../src/handlers/set-text-range.js');
+const { createSetTextRangeHandler, paragraphsOf } =
+  await import('../../src/handlers/set-text-range.js');
 
 const makeText = () => ({
   id: 'T:1',
@@ -64,6 +65,15 @@ describe('set_text_range, refused part-way', () => {
     expect(restoreText).not.toHaveBeenCalled();
   });
 
+  it('snapshots only the paragraphs its ranges touch', async () => {
+    const text = { ...makeText(), characters: 'abc\ndef\nghi\n' };
+    await createSetTextRangeHandler(figmaFor(text))({
+      nodeId: 'T:1',
+      ranges: [{ start: 5, end: 6, fontSize: 20 }],
+    });
+    expect(captureText).toHaveBeenCalledWith(expect.anything(), text, [{ start: 4, end: 8 }]);
+  });
+
   it('says which run it could not restore', async () => {
     restoreText.mockResolvedValueOnce('run 3–6 could not be restored');
     await expect(createSetTextRangeHandler(figmaFor(makeText()))(refusedPartWay)).rejects.toThrow(
@@ -77,5 +87,56 @@ describe('set_text_range, refused part-way', () => {
       /^Cannot set style successfully: Cannot find style$/,
     );
     expect(restoreText).not.toHaveBeenCalled();
+  });
+});
+
+describe('paragraphsOf', () => {
+  const T = 'ab\ncd\nef';
+  const of = (text: string, ...ranges: [number, number][]) =>
+    paragraphsOf(
+      text,
+      ranges.map(([start, end]) => ({ start, end })),
+    ).map(s => [s.start, s.end]);
+
+  it('widens a range to its paragraph, "\\n" included', () => {
+    expect(of(T, [4, 5])).toEqual([[3, 6]]);
+  });
+
+  it('ends at the text’s end for a last paragraph without a break', () => {
+    expect(of(T, [7, 8])).toEqual([[6, 8]]);
+  });
+
+  it('starts at 0 for the first paragraph, even when the text opens with a break', () => {
+    expect(of(T, [0, 1])).toEqual([[0, 3]]);
+    // lastIndexOf clamps -1 to 0 and would find this "\n" — widening to [1, …) and missing it.
+    expect(of('\nab\ncd', [0, 1])).toEqual([[0, 4]]);
+  });
+
+  it('takes in the next paragraph when a range ends on a break (measured: Figma restyles it)', () => {
+    expect(of(T, [1, 3])).toEqual([[0, 6]]);
+    expect(of(T, [2, 3])).toEqual([[0, 6]]);
+  });
+
+  it('does not reach back from a range that starts a paragraph', () => {
+    expect(of(T, [3, 4])).toEqual([[3, 6]]);
+  });
+
+  it('covers an empty paragraph and the one a range on it reaches', () => {
+    expect(of('ab\n\ncd', [3, 4])).toEqual([[3, 6]]);
+  });
+
+  it('merges overlapping and touching spans, in order, and keeps apart ones that are not', () => {
+    expect(of(T, [7, 8], [0, 1])).toEqual([
+      [0, 3],
+      [6, 8],
+    ]);
+    expect(of(T, [0, 1], [4, 5])).toEqual([[0, 6]]);
+    expect(of(T, [0, 1], [1, 2])).toEqual([[0, 3]]);
+    // A span inside an earlier, longer one keeps the longer one's end.
+    expect(of(T, [0, 7], [4, 5])).toEqual([[0, 8]]);
+  });
+
+  it('is the whole text for a text with no breaks', () => {
+    expect(of('abcdef', [2, 3])).toEqual([[0, 6]]);
   });
 });

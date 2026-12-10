@@ -314,6 +314,18 @@ export interface TextSnapshot {
   characters_binding: BindingSnapshot;
   /** Every variable a run is bound to, by id — resolved at capture (see {@link BindingSnapshot}). */
   variables: Record<string, Variable>;
+  /**
+   * The character spans `segments` covers, in order, when only part of the text was recorded;
+   * absent when it covers the whole text. Characters outside them are neither recorded nor put
+   * back, so a write that may reach them cannot be undone with this snapshot.
+   */
+  spans?: readonly TextSpan[];
+}
+
+/** A run of characters, start inclusive and end exclusive, as Figma's range setters take them. */
+export interface TextSpan {
+  start: number;
+  end: number;
 }
 
 export const fontsOf = (figmaCtx: typeof figma, text: TextLike): FontName[] =>
@@ -328,19 +340,45 @@ export const loadFonts = async (
   await Promise.all([...seen.values()].map(async f => figmaCtx.loadFontAsync(f)));
 };
 
+const segmentsOf = (text: TextLike, span?: TextSpan): Segment[] =>
+  (span === undefined
+    ? (text as TextNode).getStyledTextSegments([...SEGMENT_FIELDS])
+    : (text as TextNode).getStyledTextSegments(
+        [...SEGMENT_FIELDS],
+        span.start,
+        span.end,
+      )) as unknown as Segment[];
+
+/**
+ * Record a text node for {@link restoreText}. With `spans`, only the runs inside them are recorded
+ * (the node's own settings, box, fonts and bindings always are): reading every run's fields costs
+ * time in proportion to the runs read — about 22 ms for 2,000 characters in 50 runs (measured) — so
+ * a write confined to a few characters records only those. The caller must pass spans that cover
+ * every character its write can reach. A span holding a pattern fill makes it record the whole
+ * text, since a pattern goes back as the node's fill, over runs outside the spans too.
+ */
 export const captureText = async (
   figmaCtx: typeof figma,
   text: TextLike,
+  spans?: readonly TextSpan[],
 ): Promise<TextSnapshot> => {
   const bag = bagOf(text);
   const node: Bag = {};
   for (const k of [...TEXT_NODE_PROPS, ...TEXT_BOX_PROPS]) if (k in text) node[k] = bag[k];
   const empty: Bag = {};
   if (text.characters.length === 0) for (const k of EMPTY_TEXT_PROPS) empty[k] = bag[k];
-  const segments =
-    text.characters.length > 0
-      ? ((text as TextNode).getStyledTextSegments([...SEGMENT_FIELDS]) as unknown as Segment[])
-      : [];
+  let segments: Segment[] = [];
+  let recorded: readonly TextSpan[] | undefined;
+  if (text.characters.length > 0) {
+    if (spans !== undefined) {
+      segments = spans.flatMap(span => segmentsOf(text, span));
+      recorded = spans;
+    }
+    if (spans === undefined || segments.some(seg => hasPattern(seg.fills))) {
+      segments = segmentsOf(text);
+      recorded = undefined;
+    }
+  }
   // The runs' variables are resolved and their faces loaded HERE, so the restore needs neither
   // call: both are async Figma work that can stall or fail long after the ops have been applied.
   const ids = [
@@ -369,6 +407,7 @@ export const captureText = async (
     nodeBound: nodeBoundText(text),
     characters_binding: bindings,
     variables: Object.fromEntries(resolved.map(variable => [variable.id, variable])),
+    ...(recorded !== undefined && { spans: recorded }),
   };
 };
 
@@ -561,10 +600,13 @@ export const restoreText = async (
   if (snapshot.segments.length > 0) {
     // Compared per character: the snapshot's runs split on every field, a fresh read on one, so
     // run boundaries alone would differ even when every character's features match.
-    const drifted = !same(
-      perChar(text.getStyledTextSegments(['openTypeFeatures'])),
-      perChar(snapshot.segments),
-    );
+    const now =
+      snapshot.spans === undefined
+        ? text.getStyledTextSegments(['openTypeFeatures'])
+        : snapshot.spans.flatMap(span =>
+            text.getStyledTextSegments(['openTypeFeatures'], span.start, span.end),
+          );
+    const drifted = !same(perChar(now), perChar(snapshot.segments));
     if (drifted) {
       notes.push(
         `text ${text.id} keeps changed OpenType features (Figma exposes no setter to restore them)`,
