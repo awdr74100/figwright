@@ -5,6 +5,7 @@ import {
   captureLayoutScope,
   captureProps,
   captureText,
+  keepsLastSize,
   restoreGeometry,
   restoreLayoutDrift,
   restoreOrder,
@@ -430,6 +431,169 @@ describe('layout scope', () => {
     const scope = await captureLayoutScope(ctxFor(store), ['IN']);
 
     expect(scope.map(s => s.id)).toEqual(['AL', 'ABS']);
+  });
+
+  it('records a hugging frame the layout cannot size back, in the flow or not', async () => {
+    const t = [
+      [1, 0, 0],
+      [0, 1, 0],
+    ];
+    const frame = (id: string, extra: Record<string, unknown>): Node => ({
+      id,
+      type: 'FRAME',
+      layoutMode: 'HORIZONTAL',
+      layoutPositioning: 'AUTO',
+      layoutSizingHorizontal: 'HUG',
+      layoutSizingVertical: 'FIXED',
+      width: 50,
+      height: 100,
+      relativeTransform: t,
+      children: [],
+      ...extra,
+    });
+    const top: Node = { ...frame('TOP', {}), layoutSizingHorizontal: 'FIXED' };
+    const hidden = { id: 'H', type: 'RECTANGLE', visible: false, layoutPositioning: 'AUTO' };
+    const absolute = { id: 'A', type: 'RECTANGLE', visible: true, layoutPositioning: 'ABSOLUTE' };
+    const shown = { id: 'S', type: 'RECTANGLE', visible: true, layoutPositioning: 'AUTO' };
+    const filling = (along: string, extra: Record<string, unknown> = {}): Node => ({
+      ...shown,
+      [along]: 'FILL',
+      ...extra,
+    });
+    const kids = [
+      frame('EMPTY', { parent: top }),
+      frame('HIDDEN', { parent: top, children: [hidden] }),
+      frame('ABSONLY', { parent: top, children: [absolute] }),
+      frame('FULL', { parent: top, children: [shown] }),
+      frame('COLUMN', {
+        parent: top,
+        layoutSizingHorizontal: 'FIXED',
+        layoutSizingVertical: 'HUG',
+      }),
+      frame('FIXED', { parent: top, layoutSizingHorizontal: 'FIXED' }),
+      frame('PLAIN', { parent: top, layoutMode: 'NONE' }),
+      frame('I1;3', { parent: top }),
+      // A child that FILLs the axis the frame hugs along; then the cases that do not count.
+      frame('ROWFILL', { parent: top, children: [filling('layoutSizingHorizontal')] }),
+      frame('COLFILL', {
+        parent: top,
+        layoutMode: 'VERTICAL',
+        layoutSizingHorizontal: 'FIXED',
+        layoutSizingVertical: 'HUG',
+        children: [filling('layoutSizingVertical')],
+      }),
+      frame('ACROSS', { parent: top, children: [filling('layoutSizingVertical')] }),
+      frame('HUGACROSS', {
+        parent: top,
+        layoutSizingHorizontal: 'FIXED',
+        layoutSizingVertical: 'HUG',
+        children: [filling('layoutSizingHorizontal')],
+      }),
+      frame('COLHUGACROSS', {
+        parent: top,
+        layoutMode: 'VERTICAL',
+        children: [filling('layoutSizingVertical')],
+      }),
+      frame('FILLLATER', {
+        parent: top,
+        children: [shown, filling('layoutSizingHorizontal')],
+      }),
+      frame('FILLHIDDEN', {
+        parent: top,
+        children: [filling('layoutSizingHorizontal', { visible: false }), shown],
+      }),
+      frame('FILLABS', {
+        parent: top,
+        children: [filling('layoutSizingHorizontal', { layoutPositioning: 'ABSOLUTE' }), shown],
+      }),
+      frame('GRIDFILL', {
+        parent: top,
+        layoutMode: 'GRID',
+        children: [filling('layoutSizingHorizontal')],
+      }),
+    ];
+    top.parent = { id: 'PAGE', type: 'PAGE' };
+    top.findAll = () => kids;
+    const store = new Map<string, Node>([top, ...kids].map(n => [n.id as string, n]));
+
+    // Each frame is one an op reaches.
+    const scope = await captureLayoutScope(
+      ctxFor(store),
+      kids.map(k => k.id as string),
+    );
+
+    expect(scope.map(s => s.id)).toEqual([
+      'TOP',
+      'EMPTY',
+      'HIDDEN',
+      'ABSONLY',
+      'COLUMN',
+      'ROWFILL',
+      'COLFILL',
+      'FILLLATER',
+    ]);
+  });
+
+  it('reads whether a child is in the flow only until one is', () => {
+    let reads = 0;
+    const cell = (id: string) => ({
+      id,
+      type: 'RECTANGLE',
+      layoutPositioning: 'AUTO',
+      layoutSizingHorizontal: 'FIXED',
+      get visible() {
+        reads += 1;
+        return true;
+      },
+    });
+    const row = {
+      id: 'ROW',
+      type: 'FRAME',
+      layoutMode: 'HORIZONTAL',
+      layoutSizingHorizontal: 'HUG',
+      layoutSizingVertical: 'FIXED',
+      children: Array.from({ length: 25 }, (_, i) => cell(`C${i}`)),
+    };
+
+    expect(keepsLastSize(row as unknown as BaseNode)).toBe(false);
+    expect(reads).toBe(1);
+  });
+
+  it('looks for a hugging frame that keeps its size only on the climb', async () => {
+    const frame = (id: string, extra: Record<string, unknown>): Node => ({
+      id,
+      type: 'FRAME',
+      layoutMode: 'HORIZONTAL',
+      layoutPositioning: 'AUTO',
+      layoutSizingHorizontal: 'HUG',
+      layoutSizingVertical: 'FIXED',
+      width: 50,
+      height: 100,
+      relativeTransform: [
+        [1, 0, 0],
+        [0, 1, 0],
+      ],
+      children: [],
+      ...extra,
+    });
+    const top: Node = { ...frame('TOP', {}), layoutSizingHorizontal: 'FIXED' };
+    const row = frame('ROW', { parent: top });
+    const cell = { id: 'CELL', type: 'RECTANGLE', visible: true, layoutPositioning: 'AUTO' };
+    const fill = { ...cell, id: 'FILL', parent: row, layoutSizingHorizontal: 'FILL' };
+    Object.assign(cell, { parent: row });
+    row.children = [fill, cell];
+    // Off the climb: an empty hugging frame and a row that hugs around a FILL child.
+    const away = frame('AWAY', { parent: top });
+    const otherRow = frame('OTHER', { parent: top, children: [{ ...fill, id: 'FILL2' }] });
+    top.parent = { id: 'PAGE', type: 'PAGE' };
+    top.findAll = () => [row, fill, cell, away, otherRow];
+    const store = new Map<string, Node>(
+      [top, row, fill, cell, away, otherRow].map(n => [n.id as string, n]),
+    );
+
+    const scope = await captureLayoutScope(ctxFor(store), ['CELL']);
+
+    expect(scope.map(s => s.id)).toEqual(['TOP', 'ROW']);
   });
 
   it('puts a drifted constrained box back and leaves an undrifted one alone', async () => {

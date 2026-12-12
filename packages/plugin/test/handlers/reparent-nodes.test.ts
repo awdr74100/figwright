@@ -142,6 +142,114 @@ describe('reparent_nodes handler', () => {
       expect(dest.children).toEqual([]);
     });
 
+    it('gives an empty hugging destination back the size the moved node gave it', async () => {
+      const page = box('page', 'PAGE');
+      const a = put(page, Object.assign(leaf('a'), { width: 50, height: 30 }));
+      const b = put(page, leaf('b'));
+      // A row that hugs with nothing in it keeps whatever size it last had (measured): a node passing
+      // through leaves it at the node's width.
+      const dest = Object.assign(box('dest', 'FRAME', ['b']), {
+        layoutMode: 'HORIZONTAL',
+        layoutSizingHorizontal: 'HUG',
+        layoutSizingVertical: 'FIXED',
+        width: 100,
+        height: 100,
+        resizeWithoutConstraints(w: number, h: number) {
+          dest.width = w;
+          dest.height = h;
+        },
+      });
+      const insert = dest.insertChild.bind(dest);
+      dest.insertChild = (index: number, node: Fake) => {
+        insert(index, node);
+        dest.width = node.width;
+      };
+      put(page, dest);
+      const handler = createReparentNodesHandler(figmaOf(page, a, b, dest));
+
+      await expect(handler({ nodeIds: ['a', 'b'], newParentId: 'dest' })).rejects.toThrow(
+        /Cannot move node/,
+      );
+      expect(a.parent).toBe(page);
+      expect([dest.width, dest.height]).toEqual([100, 100]);
+    });
+
+    it('gives a hugging row its size back when its FILL child left and came back', async () => {
+      const page = box('page', 'PAGE');
+      // A row that hugs keeps its width while a child FILLs it, and the child fills what is left
+      // (measured): without the child it shrinks to 40, and the child comes back 1 wide.
+      const row = Object.assign(box('row'), {
+        layoutMode: 'HORIZONTAL',
+        layoutSizingHorizontal: 'HUG',
+        layoutSizingVertical: 'FIXED',
+        width: 96,
+        height: 40,
+        // Without its FILL child the row fits its other child again, whatever it is given.
+        resizeWithoutConstraints(w: number, h: number) {
+          row.width = a.parent === row ? w : 40;
+          row.height = h;
+        },
+      });
+      put(page, row);
+      const a = put(
+        row,
+        Object.assign(leaf('a'), {
+          visible: true,
+          layoutPositioning: 'AUTO',
+          layoutSizingHorizontal: 'FILL',
+          resizeWithoutConstraints() {},
+        }),
+      );
+      Object.defineProperty(a, 'width', {
+        get: () => (a.parent === row ? Math.max(1, row.width - 46) : 50),
+      });
+      put(row, Object.assign(leaf('s'), { visible: true, width: 40 }));
+      const b = put(page, leaf('b'));
+      const dest = put(page, box('dest', 'FRAME', ['b'])) as Box;
+      const insert = dest.insertChild.bind(dest);
+      dest.insertChild = (index: number, node: Fake) => {
+        insert(index, node);
+        if (node === a) row.width = 40;
+      };
+      const handler = createReparentNodesHandler(figmaOf(page, a, b, dest, row));
+
+      await expect(handler({ nodeIds: ['a', 'b'], newParentId: 'dest' })).rejects.toThrow(
+        /Cannot move node/,
+      );
+      expect(a.parent).toBe(row);
+      expect([row.width, a.width]).toEqual([96, 50]);
+    });
+
+    it('leaves the size of a container its layout sizes to its children alone', async () => {
+      const page = box('page', 'PAGE');
+      const a = put(page, Object.assign(leaf('a'), { visible: true, layoutPositioning: 'AUTO' }));
+      const b = put(page, leaf('b'));
+      const resized: string[] = [];
+      const dest = Object.assign(box('dest', 'FRAME', ['b']), {
+        layoutMode: 'HORIZONTAL',
+        layoutSizingHorizontal: 'HUG',
+        layoutSizingVertical: 'HUG',
+        width: 10,
+        resizeWithoutConstraints: (w: number, h: number) => resized.push(`${w}x${h}`),
+      });
+      put(dest, Object.assign(leaf('c'), { visible: true, layoutPositioning: 'AUTO' }));
+      // A hugging row with a layer in its flow fits its children again by itself: the node passing
+      // through leaves its width as it was.
+      const insert = dest.insertChild.bind(dest);
+      dest.insertChild = (index: number, node: Fake) => {
+        insert(index, node);
+        dest.width = 20;
+      };
+      put(page, dest);
+      const handler = createReparentNodesHandler(figmaOf(page, a, b, dest));
+
+      await expect(handler({ nodeIds: ['a', 'b'], newParentId: 'dest' })).rejects.toThrow(
+        /Cannot move node/,
+      );
+      expect(a.parent).toBe(page);
+      expect(resized).toEqual([]);
+    });
+
     it('names what could not go back because Figma deleted the group it left', async () => {
       const page = box('page', 'PAGE');
       const a = put(page, leaf('a'));
