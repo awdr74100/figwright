@@ -4,6 +4,7 @@ import type { SandboxToolHandler } from '../dispatcher.js';
 import {
   captureGeometry,
   type GeometrySnapshot,
+  keepsLastSize,
   restoreGeometry,
   writeIfDifferent,
 } from './batch-snapshot.js';
@@ -15,6 +16,8 @@ interface Before {
   /** Each container involved — every node's parent, then the destination — with its child order. */
   orders: { container: Container; order: SceneNode[] }[];
   placements: { node: SceneNode; from: Container; geometry: GeometrySnapshot; name: string }[];
+  /** Each container whose size its layout cannot put back once a node has passed through it. */
+  boxes: { frame: SceneNode; geometry: GeometrySnapshot }[];
 }
 
 const captureBefore = (nodes: readonly SceneNode[], destination: Container): Before => {
@@ -32,6 +35,9 @@ const captureBefore = (nodes: readonly SceneNode[], destination: Container): Bef
       geometry: captureGeometry(node),
       name: node.name,
     })),
+    boxes: [...containers.values()]
+      .filter(keepsLastSize)
+      .map(c => ({ frame: c as SceneNode, geometry: captureGeometry(c as SceneNode) })),
   };
 };
 
@@ -42,6 +48,10 @@ const captureBefore = (nodes: readonly SceneNode[], destination: Container): Bef
  * Each order is placed ascending, so a node's own removal never shifts its target (insertChild
  * counts the index before removing the node — measured for batch's undo, which this mirrors). Every
  * step is attempted on its own, so one that fails cannot strand the rest.
+ *
+ * Last, a container that hugs where its layout cannot re-derive its size gets that size back (see
+ * keepsLastSize): an empty one keeps the size a node moved through it gave it, and one whose FILL
+ * child left shrank and keeps that, so the child came back filling what was left.
  *
  * Figma deletes a group when its last layer leaves (measured), so a node that left one has nowhere
  * to go back to: it stays where it was moved. Every node not back in the container it left is named
@@ -78,6 +88,15 @@ const putBack = (before: Before): string[] => {
       writeIfDifferent(node, 'name', name);
     } catch {
       // Best effort: the original error is the one worth reporting.
+    }
+  }
+  // A container that kept the size the move left it at; with the nodes back, put its own back.
+  for (const { frame, geometry } of before.boxes) {
+    if (frame.removed) continue;
+    try {
+      restoreGeometry(frame, geometry);
+    } catch {
+      // Best effort, as above.
     }
   }
   return stranded;

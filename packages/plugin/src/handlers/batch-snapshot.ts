@@ -957,26 +957,78 @@ const isAutoLayout = (node: BaseNode | null | undefined): boolean =>
 const ownsBox = (node: SceneNode): boolean =>
   !inFlow(node) && !derivedBox(node) && !node.id.startsWith('I') && 'relativeTransform' in node;
 
+/** A child its auto-layout parent places: shown, and not taken out of the flow. */
+const inLayoutFlow = (c: SceneNode): boolean =>
+  c.visible && !('layoutPositioning' in c && c.layoutPositioning === 'ABSOLUTE');
+
+/**
+ * An auto-layout frame that hugs keeps the size it last had wherever the layout has nothing to
+ * derive that size from, so its size is the snapshot's to put back, in the flow or not. Two cases,
+ * measured on frames resized and set to hug again:
+ *
+ * - Nothing visible in its flow: an empty row 100 wide that a 50-wide node moved through stayed 50,
+ *   and so did a row whose only layer was hidden or absolute; a row with a layer in its flow went
+ *   back to fit it.
+ * - A layer in its flow that FILLs the axis it hugs along: a row resized to 200 stayed 200 and its
+ *   FILL child took the rest, where a row whose children were fixed, or filled only across, went
+ *   back to fit them (a column the same, along its height; a grid went back too). This is how a
+ *   FILL child moved out and back came back 1 wide: the row shrank while it was away, kept that
+ *   size, and the child filled what was left — the row's size put back gave the child its 50
+ *   again.
+ */
+export const keepsLastSize = (node: BaseNode): boolean => {
+  if (!isAutoLayout(node) || node.id.startsWith('I')) return false;
+  const frame = node as FrameNode;
+  const hugsAcross = frame.layoutSizingHorizontal === 'HUG';
+  const hugsDown = frame.layoutSizingVertical === 'HUG';
+  if (!hugsAcross && !hugsDown) return false;
+  const along =
+    frame.layoutMode === 'HORIZONTAL' && hugsAcross
+      ? 'layoutSizingHorizontal'
+      : frame.layoutMode === 'VERTICAL' && hugsDown
+        ? 'layoutSizingVertical'
+        : null;
+  // One pass, each child read as little as it takes: these frames sit on every op's climb.
+  let flowSeen = false;
+  for (const c of frame.children) {
+    if (along !== null && (c as Partial<LayoutMixin>)[along] === 'FILL') {
+      if (inLayoutFlow(c)) return true;
+    } else if (!flowSeen && inLayoutFlow(c)) {
+      if (along === null) return false;
+      flowSeen = true;
+    }
+  }
+  return !flowSeen;
+};
+
 /**
  * An op that changes one box can move others: a HUG frame grows with its content, its FILL siblings
  * give way, and constrained children of every resized frame are pushed — lossily once squeezed. The
  * region that can move is the node's layout-coupled ancestry (climb while the parent is
  * auto-layout) and everything below its top; snapshot each box in it that is placed by constraints.
  * In-flow boxes are re-derived by the layout, and instance sublayers by their main, so neither is
- * recorded.
+ * recorded — except a hugging frame whose size the layout cannot re-derive (see keepsLastSize).
+ * That size moves only when what is inside the frame does, so such a frame is one the op reaches or
+ * one above it, and only the climb is looked at for them: across a whole tree the check cost a
+ * rollback three times its time (measured — 55 ms to 174 ms on 1,000 cells, half of them empty
+ * frames).
  */
 export const captureLayoutScope = async (
   figmaCtx: typeof figma,
   ids: readonly string[],
 ): Promise<LayoutScope> => {
   const roots = new Map<string, SceneNode>();
+  // The climb itself: each node the op reaches and the coupled frames above it.
+  const climbed = new Set<string>();
   const nodes = await Promise.all(ids.map(async id => figmaCtx.getNodeByIdAsync(id)));
   for (const node of nodes) {
     if (node === null || !('parent' in node) || node.type === 'PAGE' || node.type === 'DOCUMENT')
       continue;
     let top = node as SceneNode;
+    climbed.add(top.id);
     while (isAutoLayout(top.parent) && top.parent!.type !== 'PAGE') {
       top = top.parent as SceneNode;
+      climbed.add(top.id);
     }
     roots.set(top.id, top);
   }
@@ -986,7 +1038,7 @@ export const captureLayoutScope = async (
     const all: SceneNode[] = [root];
     if ('findAll' in root) all.push(...(root as ChildrenMixin).findAll(() => true));
     for (const n of all) {
-      if (seen.has(n.id) || !ownsBox(n)) continue;
+      if (seen.has(n.id) || !(ownsBox(n) || (climbed.has(n.id) && keepsLastSize(n)))) continue;
       seen.add(n.id);
       scope.push(captureGeometry(n));
     }
