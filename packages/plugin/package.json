@@ -13,7 +13,7 @@
     "typecheck": "vue-tsc --noEmit -p tsconfig.json"
   },
   "dependencies": {
-    "@lucide/vue": "^1.87.0",
+    "@lucide/vue": "^1.90.0",
     "@vueuse/core": "^15.1.0",
     "vue": "^3.5.47",
     "zod": "^4.6.7"
@@ -26,8 +26,8 @@
     "@vue/test-utils": "^2.6.0",
     "happy-dom": "^21.0.4",
     "tailwindcss": "^4.3.5",
-    "vite": "^8.4.1",
+    "vite": "^8.4.2",
     "vite-plugin-singlefile": "^2.3.4",
-    "vue-tsc": "^3.4.0"
+    "vue-tsc": "^3.4.1"
   }
 }
