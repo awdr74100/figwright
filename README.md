@@ -368,6 +368,10 @@ The claim belongs to that agent's own server process, so it never affects the ot
 
 Contributions are welcome. See **[CONTRIBUTING.md](./CONTRIBUTING.md)** for how to get set up and open a pull request, and **[AGENTS.md](./AGENTS.md)** for the architecture, repo layout, tech stack, and conventions.
 
+## Support
+
+Figwright is free and MIT licensed. If it saves you time, you can support its development on [Ko-fi](https://ko-fi.com/awdr74100).
+
 ## What's in the name
 
 `figwright` follows the **_-wright_** tradition, an old English word for a maker or craftsman: a **playwright** writes plays, a **shipwright** builds ships, a **wheelwright**, wheels. The name is a nod to [**Playwright**](https://playwright.dev), which automates the browser. Where Playwright drives the browser, **Figwright** drives Figma, a maker of designs that both reads the canvas and crafts work back onto it.
