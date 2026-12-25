@@ -76,6 +76,25 @@ describe('createToolBridge', () => {
     await expect(bridge.handler('ping', undefined)).rejects.toThrow(/timeout/);
   });
 
+  it('says a timed-out write was not cancelled, and how to tell when it is over', async () => {
+    const { bridge, sent } = setup(20);
+    await expect(bridge.handler('batch', { ops: [], requestId: 'r1' })).rejects.toMatchObject({
+      code: ErrorCode.Timeout,
+      message: expect.stringMatching(
+        /sandbox tool timeout \(method=batch\)\. .*not cancelled.*ping.*runningWrites/,
+      ),
+    });
+    // Still nothing told to stop, which is what the message has to say.
+    expect(sent).toHaveLength(1);
+  });
+
+  it('leaves a timed-out read as it was: it changes nothing, so trying again is safe', async () => {
+    const { bridge } = setup(20);
+    await expect(bridge.handler('get_node', { nodeId: '1:1' })).rejects.toEqual(
+      new Error('sandbox tool timeout (method=get_node)'),
+    );
+  });
+
   it.each(['import_variable', 'import_style'])(
     'reports a %s timeout with a foreground retry path without closing the bridge',
     async method => {
