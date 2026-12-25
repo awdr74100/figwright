@@ -43,6 +43,8 @@ const HEAVY_TOOLS: ReadonlySet<string> = new Set([
   'search_nodes',
   'scan_text_nodes',
   'scan_nodes_by_types',
+  // Without a nodeId it is the same page-wide walk, looking for prototype reactions.
+  'get_reactions',
   // Component catalogues also scan a whole subtree. A cold library page in a background file
   // exceeded the default sandbox window before its native component scan could return.
   'get_local_components',
