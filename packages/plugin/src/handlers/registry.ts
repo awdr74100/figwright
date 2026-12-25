@@ -1,6 +1,7 @@
 import { markDevModeWrite, markWriteHandler, type SandboxHandlers } from '../dispatcher.js';
 import { createIdempotencyCache, idempotent } from '../idempotency.js';
 import { withInstanceIdLookup } from '../node-lookup.js';
+import { createRunningWrites } from '../running-writes.js';
 import { createUndoSteps } from '../undo-steps.js';
 import { createAddComponentPropertyHandler } from './add-component-property.js';
 import { createAddPageHandler } from './add-page.js';
@@ -292,8 +293,9 @@ export const createSandboxHandlers = (figmaApi: typeof figma): SandboxHandlers =
     set_timeline_duration: createSetTimelineDurationHandler(figmaCtx),
   };
 
+  const runningWrites = createRunningWrites();
   const handlers: SandboxHandlers = {
-    ping: createPingHandler(figmaCtx),
+    ping: createPingHandler(figmaCtx, runningWrites.list),
     get_selection: createGetSelectionHandler(figmaCtx),
     get_document: createGetDocumentHandler(figmaCtx),
     get_node: createGetNodeHandler(figmaCtx),
@@ -327,12 +329,17 @@ export const createSandboxHandlers = (figmaApi: typeof figma): SandboxHandlers =
   // neither waits its turn nor closes a step.
   const undoStep = createUndoSteps(figmaApi);
   for (const name of Object.keys(rawWrites)) {
-    handlers[name] = markWriteHandler(idempotent(cache, undoStep(rawWrites[name]!)));
+    handlers[name] = markWriteHandler(
+      idempotent(cache, runningWrites.track(name, undoStep(rawWrites[name]!))),
+    );
   }
   // The writes Dev Mode allows (measured 2026-11-20; it refuses every other one).
   for (const name of DEV_MODE_WRITES) markDevModeWrite(handlers[name]!);
   handlers.batch = markWriteHandler(
-    idempotent(cache, undoStep(createBatchHandler(figmaCtx, rawWrites))),
+    idempotent(
+      cache,
+      runningWrites.track('batch', undoStep(createBatchHandler(figmaCtx, rawWrites))),
+    ),
   );
 
   return handlers;

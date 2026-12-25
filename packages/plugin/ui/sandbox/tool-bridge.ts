@@ -21,6 +21,13 @@ import { onSandboxMessage, postToSandbox } from './messaging.js';
  */
 const LIBRARY_IMPORT_TOOLS: ReadonlySet<string> = new Set(['import_variable', 'import_style']);
 
+/**
+ * Whether a call writes. The server gives every write a requestId, for the sandbox to dedupe
+ * retries by, and gives reads none — so the call itself says, with no list of tools to keep here.
+ */
+const isWrite = (params: unknown): boolean =>
+  typeof (params as { requestId?: unknown } | null | undefined)?.requestId === 'string';
+
 export type PostMessageFn = (msg: PluginBridgeMessage) => void;
 export type SubscribeFn = (cb: (raw: unknown) => void) => () => void;
 
@@ -84,6 +91,18 @@ export const createToolBridge = (opts: ToolBridgeOptions = {}): ToolBridge => {
               `${message}. Figma may defer library resolution in a background file. ` +
                 'Bring the target Figma file to the foreground and retry. ' +
                 'The import may still complete after this timeout.',
+            ),
+          );
+        } else if (isWrite(params)) {
+          // Nothing cancels the write, so "timeout" alone reads as "it failed": an agent then does it
+          // again, and the file ends up with both.
+          reject(
+            new PluginToolFailure(
+              ErrorCode.Timeout,
+              `${message}. The write was not cancelled: it may still be running, and may finish ` +
+                'after this error. Do not repeat it or fill in what looks missing yet — call ping ' +
+                'until plugin.runningWrites no longer lists it, then read the file to see what ' +
+                'it left.',
             ),
           );
         } else {

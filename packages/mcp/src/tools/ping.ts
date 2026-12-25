@@ -18,7 +18,9 @@ export const pingTool: ToolSpec = {
     '(versionSkew / buildSkew) when a stale older server still owns the plugin. sessions.all names ' +
     'each connected file as of its last activity, so a file whose tab has not been in front since ' +
     'it connected shows fileName: null — use list_files, which asks each plugin directly, when you ' +
-    'need the names (and use_file to claim one).',
+    'need the names (and use_file to claim one). plugin.runningWrites lists the writes Figma is ' +
+    'still applying, as { tool, runningMs }: a write that timed out is not cancelled, so wait until ' +
+    'it is gone from there before reading the file or writing again.',
   inputSchema: z.object({}),
   kind: 'read',
 };
