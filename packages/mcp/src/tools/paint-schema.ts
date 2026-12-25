@@ -37,7 +37,9 @@ export const paintItemSchema = z
       'GRADIENT_ANGULAR',
       'GRADIENT_DIAMOND',
     ]),
-    color: rgb.describe('SOLID color (r/g/b in 0–1)').optional(),
+    color: rgb
+      .describe('SOLID color (r/g/b in 0–1); may be left out when boundVariables binds it')
+      .optional(),
     gradientStops: z
       .array(
         z.object({

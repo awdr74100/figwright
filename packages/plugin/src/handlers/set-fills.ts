@@ -2,8 +2,20 @@ import type { MutateResult, SerializedPaint } from '@figwright/shared';
 
 import type { SandboxToolHandler } from '../dispatcher.js';
 import { toFigmaPaintsBound } from './bindings.js';
-import { toDocumentRgb, toDocumentRgba } from './convert.js';
+import { toDocumentRgb, toDocumentRgba, type WireColor } from './convert.js';
 import { writePaints } from './paints.js';
+
+/**
+ * A SOLID paint's colour. The schema lets it be left out, and a paint that binds one has it from
+ * the variable, so black stands in until the binding is applied over it (see toFigmaPaintsBound).
+ * With no binding either there is nothing to paint, and the error says so.
+ */
+const solidColor = (paint: Extract<SerializedPaint, { type: 'SOLID' }>): WireColor => {
+  const { color, boundVariables } = paint as Partial<typeof paint>;
+  if (color !== undefined) return color;
+  if (boundVariables?.color !== undefined) return { r: 0, g: 0, b: 0 };
+  throw new TypeError('SOLID: color is required unless boundVariables.color binds a variable');
+};
 
 /**
  * Convert a serialized paint back to a Figma Paint. SOLID, the four gradient types (round-tripping
@@ -14,7 +26,7 @@ export const toFigmaPaint = (paint: SerializedPaint, figmaCtx: typeof figma): Pa
   if (paint.type === 'SOLID') {
     return {
       type: 'SOLID',
-      color: toDocumentRgb(figmaCtx, paint.color, 'SOLID'),
+      color: toDocumentRgb(figmaCtx, solidColor(paint), 'SOLID'),
       opacity: paint.opacity,
       visible: paint.visible,
     };
