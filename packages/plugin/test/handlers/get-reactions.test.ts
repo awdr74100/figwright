@@ -1,4 +1,4 @@
-import type { GetReactionsResult } from '@figwright/shared';
+import type { GetReactionsResult, ScanReactionsResult } from '@figwright/shared';
 import { describe, expect, it } from 'vitest';
 
 import { createGetReactionsHandler } from '../../src/handlers/get-reactions.js';
@@ -65,9 +65,63 @@ describe('get_reactions handler', () => {
     expect(((await handler({ nodeId: 'missing' })) as GetReactionsResult).reactions).toEqual([]);
   });
 
-  it('throws when nodeId is missing or not a string', async () => {
+  it('throws when nodeId is not a string', async () => {
     const handler = createGetReactionsHandler(fakeFigma({}));
-    await expect(handler(undefined)).rejects.toThrow(/nodeId/);
     await expect(handler({ nodeId: 1 })).rejects.toThrow(/nodeId/);
+    await expect(handler({ nodeId: null })).rejects.toThrow(/nodeId/);
+  });
+});
+
+describe('get_reactions handler over a subtree', () => {
+  const click = (destinationId: string) => ({
+    trigger: { type: 'ON_CLICK' },
+    actions: [{ type: 'NODE', destinationId, navigation: 'NAVIGATE', transition: null }],
+  });
+  const button = { id: '1:2', type: 'INSTANCE', name: 'Join', reactions: [click('2:1')] };
+  const label = { id: '1:3', type: 'TEXT', name: 'Label', reactions: [] };
+  const row = { id: '1:4', type: 'FRAME', name: 'Row', reactions: [], children: [button, label] };
+  const home = {
+    id: '1:1',
+    type: 'FRAME',
+    name: 'Home',
+    reactions: [click('2:2')],
+    children: [row],
+  };
+  const back = { id: '2:3', type: 'FRAME', name: 'Back', reactions: [click('1:1')] };
+  const list = { id: '2:1', type: 'FRAME', name: 'List', reactions: [], children: [back] };
+  // A section holds no reactions of its own, and has no `reactions` at all.
+  const section = { id: '3:1', type: 'SECTION', name: 'Notes', children: [] };
+  const byId: Record<string, unknown> = { '1:4': row, '2:1': list };
+  const handler = createGetReactionsHandler({
+    currentPage: { children: [home, list, section] },
+    getNodeByIdAsync: async (id: string) => byId[id] ?? null,
+  } as unknown as typeof figma);
+
+  it('returns every node on the page that has reactions, nested ones included, in order', async () => {
+    const result = (await handler({})) as ScanReactionsResult;
+    expect(result).toEqual({
+      nodes: [
+        { nodeId: '1:1', name: 'Home', reactions: [click('2:2')] },
+        { nodeId: '1:2', name: 'Join', reactions: [click('2:1')] },
+        { nodeId: '2:3', name: 'Back', reactions: [click('1:1')] },
+      ],
+    });
+    expect(await handler(undefined)).toEqual(result);
+  });
+
+  it('reads each node exactly as asking for it by id does', async () => {
+    const { nodes } = (await handler({ root: '1:4' })) as ScanReactionsResult;
+    const single = (await createGetReactionsHandler(
+      fakeFigma({ '1:2': button as unknown as BaseNode }),
+    )({ nodeId: '1:2' })) as GetReactionsResult;
+    expect(nodes).toEqual([{ ...single, name: 'Join' }]);
+  });
+
+  it('answers an empty list for a root that is missing', async () => {
+    expect(await handler({ root: '9:9' })).toEqual({ nodes: [] });
+  });
+
+  it('refuses nodeId together with root', async () => {
+    await expect(handler({ nodeId: '1:2', root: '1:4' })).rejects.toThrow(/not both/);
   });
 });

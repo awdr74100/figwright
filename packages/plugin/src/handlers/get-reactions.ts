@@ -1,11 +1,13 @@
 import type {
   GetReactionsResult,
+  ScanReactionsResult,
   SerializedAction,
   SerializedReaction,
   SerializedTrigger,
 } from '@figwright/shared';
 
 import type { SandboxToolHandler } from '../dispatcher.js';
+import { collectMatches, resolveScope } from '../traverse.js';
 
 // Reactions are copied whole, not field by field. `get_reactions` output is exactly what
 // `set_reactions` takes back, and Figma's Trigger/Action unions carry required per-variant fields
@@ -37,7 +39,30 @@ const hasReactions = (node: BaseNode): node is BaseNode & { reactions: readonly 
 export const createGetReactionsHandler =
   (figmaCtx: typeof figma): SandboxToolHandler =>
   async params => {
-    const nodeId = (params as { nodeId?: unknown } | null)?.nodeId;
+    const { nodeId, root } = (params ?? {}) as { nodeId?: unknown; root?: unknown };
+    if (nodeId === undefined) {
+      const matches = await collectMatches(
+        await resolveScope(figmaCtx, root),
+        node => hasReactions(node) && node.reactions.length > 0,
+      );
+      const scan: ScanReactionsResult = {
+        nodes: matches.flatMap(node =>
+          hasReactions(node)
+            ? [
+                {
+                  nodeId: node.id,
+                  name: node.name,
+                  reactions: node.reactions.map(serializeReaction),
+                },
+              ]
+            : [],
+        ),
+      };
+      return scan;
+    }
+    if (root !== undefined) {
+      throw new TypeError('get_reactions: pass nodeId (one node) or root (its subtree), not both');
+    }
     if (typeof nodeId !== 'string') {
       throw new TypeError('get_reactions: nodeId must be a string');
     }

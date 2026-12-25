@@ -455,6 +455,18 @@ export const GetReactionsResultSchema = z.object({
 });
 export type GetReactionsResult = z.infer<typeof GetReactionsResultSchema>;
 
+/** The same read over a subtree: the nodes that have reactions, in document order. */
+export const ScanReactionsResultSchema = z.object({
+  nodes: z.array(
+    z.object({
+      nodeId: z.string(),
+      name: z.string(),
+      reactions: z.array(SerializedReactionSchema),
+    }),
+  ),
+});
+export type ScanReactionsResult = z.infer<typeof ScanReactionsResultSchema>;
+
 // ── Motion (beta): get_motion_styles / get_node_motion ───────────────────────
 export const MotionStyleSchema = z.object({
   styleId: z.string(),
