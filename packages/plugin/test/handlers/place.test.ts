@@ -7,7 +7,7 @@ const newNode = () => ({ id: '9:1', remove: vi.fn<() => void>() }) as unknown as
 
 const ctxWith = (parents: Record<string, unknown>) =>
   ({
-    currentPage: { appendChild: vi.fn<(n: unknown) => void>() },
+    currentPage: { id: '0:1', name: 'Page 1', appendChild: vi.fn<(n: unknown) => void>() },
     getNodeByIdAsync: async (id: string) => parents[id] ?? null,
   }) as unknown as typeof figma;
 
@@ -28,14 +28,18 @@ describe('placeNode', () => {
   it('appends to the current page without a parentId', async () => {
     const ctx = ctxWith({});
     const node = newNode();
-    await placeNode(ctx, node, undefined, 'create_x');
+    // The caller named no place, so it is told the one it got: a navigate_to_page that timed out
+    // leaves the current page where it was, and the create after it still succeeds.
+    expect(await placeNode(ctx, node, undefined, 'create_x')).toEqual({
+      page: { id: '0:1', name: 'Page 1' },
+    });
     expect(ctx.currentPage.appendChild).toHaveBeenCalledWith(node);
   });
 
   it('appends to the parent it is given', async () => {
     const parent = { id: '1:1', appendChild: vi.fn<(n: unknown) => void>() };
     const node = newNode();
-    await placeNode(ctxWith({ '1:1': parent }), node, '1:1', 'create_x');
+    expect(await placeNode(ctxWith({ '1:1': parent }), node, '1:1', 'create_x')).toEqual({});
     expect(parent.appendChild).toHaveBeenCalledWith(node);
   });
 

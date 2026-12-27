@@ -38,13 +38,14 @@ export const createCreateInstanceHandler =
     if (typeof p.x === 'number') instance.x = p.x;
     if (typeof p.y === 'number') instance.y = p.y;
 
-    await placeNode(figmaCtx, instance, p.parentId, 'create_instance');
+    const placed = await placeNode(figmaCtx, instance, p.parentId, 'create_instance');
 
     const result: CreateResult = {
       ok: true,
       nodeId: instance.id,
       name: instance.name,
       type: instance.type,
+      ...placed,
     };
     return result;
   };

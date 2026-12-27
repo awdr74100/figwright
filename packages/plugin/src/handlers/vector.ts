@@ -236,6 +236,7 @@ export const createCreateVectorHandler =
     };
     const geometry = await geometryOf(figmaCtx, p, tool);
     const vector = figmaCtx.createVector();
+    let placed: Pick<CreateResult, 'page'>;
     try {
       if (typeof p.name === 'string') vector.name = p.name;
       // x / y place the drawing's origin, set before it is drawn: Figma then fits the node to the
@@ -243,7 +244,7 @@ export const createCreateVectorHandler =
       vector.x = typeof p.x === 'number' ? p.x : 0;
       vector.y = typeof p.y === 'number' ? p.y : 0;
       await draw(vector, geometry);
-      await placeNode(figmaCtx, vector, p.parentId, tool);
+      placed = await placeNode(figmaCtx, vector, p.parentId, tool);
       await applyInitialProps(figmaCtx, vector, params as Record<string, unknown>, tool);
     } catch (error) {
       // A vector Figma refused to draw (bad path data, a malformed network) is not left behind.
@@ -255,6 +256,7 @@ export const createCreateVectorHandler =
       nodeId: vector.id,
       name: vector.name,
       type: vector.type,
+      ...placed,
     };
     return result;
   };

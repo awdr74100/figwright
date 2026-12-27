@@ -88,9 +88,15 @@ export const createCreateShapeHandler =
     if (x !== undefined) node.x = x;
     if (y !== undefined) node.y = y;
 
-    await placeNode(figmaCtx, node, p.parentId, 'create_shape');
+    const placed = await placeNode(figmaCtx, node, p.parentId, 'create_shape');
     await applyInitialProps(figmaCtx, node, params as Record<string, unknown>, 'create_shape');
 
-    const result: CreateResult = { ok: true, nodeId: node.id, name: node.name, type: node.type };
+    const result: CreateResult = {
+      ok: true,
+      nodeId: node.id,
+      name: node.name,
+      type: node.type,
+      ...placed,
+    };
     return result;
   };

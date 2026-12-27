@@ -17,7 +17,7 @@ interface FakeFrame {
 const makeFigma = (): {
   figma: typeof figma;
   frame: FakeFrame;
-  page: { appendChild: ReturnType<typeof vi.fn> };
+  page: { id: string; name: string; appendChild: ReturnType<typeof vi.fn> };
   createNodeFromSvg: ReturnType<typeof vi.fn>;
 } => {
   const frame: FakeFrame = {
@@ -33,7 +33,7 @@ const makeFigma = (): {
       this.height = h;
     },
   };
-  const page = { appendChild: vi.fn<(n: unknown) => void>() };
+  const page = { id: '0:1', name: 'Page 1', appendChild: vi.fn<(n: unknown) => void>() };
   const createNodeFromSvg = vi.fn<(svg: string) => FakeFrame>(() => frame);
   const figmaCtx = {
     createNodeFromSvg,
@@ -52,7 +52,13 @@ describe('import_svg handler', () => {
     expect(createNodeFromSvg).toHaveBeenCalledWith(SVG);
     expect(frame.width).toBe(24); // unchanged — no override
     expect(page.appendChild).toHaveBeenCalledWith(frame);
-    expect(result).toEqual({ ok: true, nodeId: 'F:1', name: 'Logo', type: 'FRAME' });
+    expect(result).toEqual({
+      ok: true,
+      nodeId: 'F:1',
+      name: 'Logo',
+      type: 'FRAME',
+      page: { id: '0:1', name: 'Page 1' },
+    });
   });
 
   it('honors width/height overrides and position', async () => {
@@ -112,7 +118,7 @@ describe('import_svg handler', () => {
       ({
         root: { documentColorProfile: profile },
         createNodeFromSvg: () => frame,
-        currentPage: { appendChild: () => undefined },
+        currentPage: { id: '0:1', name: 'Page 1', appendChild: () => undefined },
         util,
       }) as unknown as typeof figma;
     const halve = {
