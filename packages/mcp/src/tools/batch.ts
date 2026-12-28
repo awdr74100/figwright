@@ -19,8 +19,10 @@ export const batchTool: ToolSpec = {
     'style, variable, component, structure and create writes (e.g. set_fills, set_text, ' +
     'set_auto_layout, reparent_nodes, create_frame). Ops that delete something (delete_*, ' +
     'ungroup_nodes, detach_instance, remove_animation_style) are refused, since what they delete ' +
-    'cannot come back under its id. An op can use what an earlier op in the same batch created: ' +
-    'in an id argument, "$N" is op N\'s id (0-based) — so a whole tree (frame → row → text, a ' +
+    'cannot come back under its id. So is create_component with fromNodeId, which consumes the node ' +
+    'it converts: create the component empty and build into it with "$N" instead. An op can use what ' +
+    'an earlier op in the same batch created: in an id argument, "$N" is op N\'s id (0-based) — so a ' +
+    'whole tree (frame → row → text, a ' +
     'collection → variable → binding) goes in one batch and one undo step. "$N" reads the id the ' +
     'argument asks for (nodeId for parentId / nodeIds, variableId for variableId or an alias id, ' +
     'modeId else defaultModeId for modeId, …); "$N.key" names a result key instead (e.g. ' +
