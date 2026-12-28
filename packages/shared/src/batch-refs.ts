@@ -35,20 +35,39 @@
 // them, which would otherwise read `"$0"` as an id that does not exist — and for the tools that
 // skip ids they cannot find (reparent / move / group / lock …), still answer `ok`.
 
-/** A parsed reference: the op it names, and the result key it reads (default: by position). */
+//
+// `clone_node` is the one op that creates layers its result does not name: the copy's root is
+// `"$N"`, but everything inside it has ids no caller can know before the batch returns. So
+// `"$N[<layer>]"` names a layer by the original it was copied from — the caller's own id for it, or
+// `"$M"` when an earlier op in the batch made it. The sandbox pairs the two trees (plugin
+// batch-refs.ts); only the shape is settled here.
+
+import { BATCH_LAYER_REFS_VERSION, BATCH_REFS_VERSION } from './version.js';
+
+/**
+ * A parsed reference: the op it names, and the result key it reads (default: by position) — or, for
+ * a layer inside a clone, the original of that layer.
+ */
 export interface BatchRef {
   index: number;
   key: string | undefined;
+  layer?: string;
 }
 
 const REF = /^\$(0|[1-9]\d{0,5})(?:\.([A-Za-z][A-Za-z0-9]*))?$/;
+const COPIED_LAYER_REF = /^\$(0|[1-9]\d{0,5})\[(\$(?:0|[1-9]\d{0,5})|I?\d+:\d+(?:;\d+:\d+)*)\]$/;
 
-/** `"$3"` → `{ index: 3 }`, `"$3.collectionId"` → `{ index: 3, key: 'collectionId' }`; else null. */
+/**
+ * `"$3"` → `{ index: 3 }`, `"$3.collectionId"` → `{ index: 3, key: 'collectionId' }`, `"$3[1:2]"` →
+ * `{ index: 3, layer: '1:2' }`; else null.
+ */
 export const parseBatchRef = (value: unknown): BatchRef | null => {
   if (typeof value !== 'string') return null;
   const match = REF.exec(value);
-  if (match === null) return null;
-  return { index: Number(match[1]), key: match[2] };
+  if (match !== null) return { index: Number(match[1]), key: match[2] };
+  const copied = COPIED_LAYER_REF.exec(value);
+  if (copied !== null) return { index: Number(copied[1]), key: undefined, layer: copied[2]! };
+  return null;
 };
 
 /** Canvas-node positions: `"$N"` there reads the earlier op's `nodeId`. */
@@ -200,7 +219,8 @@ const COMPONENT_PROPERTY_TOOLS: ReadonlySet<string> = new Set([
  * can only be that literal name — a VARIANT called `$0` edited by the first op of a batch is a call
  * that worked before references, and must not now be refused as misordered (measured: it was, in
  * the first build of this). A Motion keyframe field's `propertyId` is never one: no op returns an
- * id it could take, so a `"$0"` there reaches Figma exactly as it always did.
+ * id it could take, so a `"$0"` there reaches Figma exactly as it always did. Nor is a copied layer
+ * (`"$0[1:2]"`) in any `propertyId`: a layer has no property id.
  */
 export const findOpRefs = (
   op: { tool?: unknown; params?: unknown },
@@ -211,14 +231,16 @@ export const findOpRefs = (
       site.field !== 'propertyId' ||
       (typeof op.tool === 'string' &&
         COMPONENT_PROPERTY_TOOLS.has(op.tool) &&
+        site.ref.layer === undefined &&
         site.ref.index < opIndex),
   );
 
 /**
  * What can be wrong with a batch's references before anything runs: one naming its own op or a
- * later one, whose result does not exist yet when it is needed. Null when every reference names an
- * earlier op. Both ends run it — the server so a bad batch never leaves, the sandbox because a call
- * can reach it without passing this server (an older leader forwards a newer follower's batch).
+ * later one, whose result does not exist yet when it is needed, or one naming a copied layer of an
+ * op that copies nothing, or of a clone made before the layer was. Null when there is none. Both
+ * ends run it — the server so a bad batch never leaves, the sandbox because a call can reach it
+ * without passing this server (an older leader forwards a newer follower's batch).
  */
 export const batchRefOrderError = (
   ops: readonly { tool?: unknown; params?: unknown }[],
@@ -230,6 +252,22 @@ export const batchRefOrderError = (
           `batch ops[${i}]: ${site.path} is "${site.value}", which names op ${site.ref.index}` +
           `${site.ref.index === i ? ' (this op)' : ''} — a reference can only name an earlier op ` +
           'in the batch, whose result exists by the time this one runs'
+        );
+      }
+      if (site.ref.layer === undefined) continue;
+      const source = ops[site.ref.index]?.tool;
+      if (source !== 'clone_node') {
+        return (
+          `batch ops[${i}]: ${site.path} is "${site.value}", but op ${site.ref.index} ` +
+          `(${typeof source === 'string' ? source : '?'}) is not a clone_node — "$N[id]" names the ` +
+          'copy of a layer inside the node op N cloned'
+        );
+      }
+      const layer = parseBatchRef(site.ref.layer);
+      if (layer !== null && layer.index >= site.ref.index) {
+        return (
+          `batch ops[${i}]: ${site.path} is "${site.value}", but op ${layer.index} runs after the ` +
+          `clone (op ${site.ref.index}), so the copy has no layer from it`
         );
       }
     }
@@ -257,6 +295,22 @@ export const batchHasRefs = (args: unknown): boolean => {
   );
 };
 
+/**
+ * The first release whose plugin can run this `batch` call's references, or null when it carries
+ * none. A plugin from before copied-layer references reads `"$0[1:2]"` as an id that does not
+ * exist, with the silent `ok` described above.
+ */
+export const batchRefsVersion = (args: unknown): string | null => {
+  if (!batchHasRefs(args)) return null;
+  const { ops } = args as { ops: { tool?: unknown; params?: unknown }[] };
+  return ops.some((op, i) => findOpRefs(op ?? {}, i).some(site => site.ref.layer !== undefined))
+    ? BATCH_LAYER_REFS_VERSION
+    : BATCH_REFS_VERSION;
+};
+
+/** For each op that cloned something, the copy's id of each layer a later op names. */
+export type CopiedLayers = readonly (ReadonlyMap<string, string> | undefined)[];
+
 /** The string-valued keys of a result — what an error offers in place of a key that is missing. */
 const idKeysOf = (result: unknown): string[] =>
   typeof result === 'object' && result !== null
@@ -275,11 +329,26 @@ export const resolveBatchRef = (
   opIndex: number,
   results: readonly unknown[],
   tools: readonly string[],
+  copies: CopiedLayers = [],
 ): string => {
   if (ref.index >= opIndex || ref.index >= results.length) {
     throw new Error(
       `batch ops[${opIndex}]: ${site.path} is "${site.value}", but op ${ref.index} has not run — ` +
         'a reference can only name an earlier op',
+    );
+  }
+  if (ref.layer !== undefined) {
+    if (!batchRefResultKeys(site.field).includes('nodeId')) {
+      throw new Error(
+        `batch ops[${opIndex}]: ${site.path} is "${site.value}", which names a layer, and ` +
+          `${site.field} does not take a layer's id`,
+      );
+    }
+    const copy = copies[ref.index]?.get(ref.layer);
+    if (copy !== undefined) return copy;
+    throw new Error(
+      `batch ops[${opIndex}]: ${site.path} is "${site.value}", but ${ref.layer} is not inside the ` +
+        `node op ${ref.index} cloned — name a layer of the original, by its id there`,
     );
   }
   const result = results[ref.index] as Record<string, unknown> | null;

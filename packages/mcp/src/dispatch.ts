@@ -1,6 +1,6 @@
 import {
-  batchHasRefs,
   batchRefsRefusal,
+  batchRefsVersion,
   ErrorCode,
   getFollowerBudget,
   getRelayBudget,
@@ -64,14 +64,15 @@ const refuseBatchRefsForOldLeader = async (
   args: unknown,
   sessionId: string | undefined,
 ): Promise<string | null> => {
-  if (toolName !== 'batch' || !batchHasRefs(args)) return null;
+  const since = toolName === 'batch' ? batchRefsVersion(args) : null;
+  if (since === null) return null;
   const own = ctx.node.serverVersion;
   const leader = await ctx.follower.leaderInfo();
-  if (leader === undefined || handlesBatchRefs(leader.serverVersion, own)) return null;
+  if (leader === undefined || handlesBatchRefs(leader.serverVersion, own, since)) return null;
 
   const sessions = await ctx.follower.listSessions();
   const targets = sessionId === undefined ? sessions : sessions.filter(s => s.id === sessionId);
-  const old = targets.find(s => !handlesBatchRefs(s.pluginVersion, own));
+  const old = targets.find(s => !handlesBatchRefs(s.pluginVersion, own, since));
   if (old !== undefined) {
     return batchRefsRefusal(
       `the Figwright plugin in ${old.fileName === null ? 'that file' : `"${old.fileName}"`} ` +

@@ -2,8 +2,8 @@ import type { Server as HttpServer } from 'node:http';
 
 import {
   ActivityParamsSchema,
-  batchHasRefs,
   batchRefsRefusal,
+  batchRefsVersion,
   checkPluginCompatibility,
   createError,
   createRequest,
@@ -417,10 +417,10 @@ export class Relay {
     // that node left out — measured. The skew notice would only say the result is unverified after
     // the file was changed, so this one argument shape is not sent to it at all. Decided here, where
     // the session that would receive it is known — pinned, routed or flushed from the queue alike.
+    const since = entry.method === 'batch' ? batchRefsVersion(entry.params) : null;
     if (
-      entry.method === 'batch' &&
-      !handlesBatchRefs(session.clientVersion, this.opts.serverVersion) &&
-      batchHasRefs(entry.params)
+      since !== null &&
+      !handlesBatchRefs(session.clientVersion, this.opts.serverVersion, since)
     ) {
       clearTimeout(entry.timer);
       this.pending.delete(id);

@@ -1,6 +1,7 @@
 import {
   type BatchRef,
   type BatchRefSite,
+  type CopiedLayers,
   findOpRefs,
   mapBatchRefSites,
   parseBatchRef,
@@ -20,7 +21,10 @@ import {
  *   takes its node id — measured; a component key is refused as "incompatible with component
  *   property type"). For TEXT the value is the text, where `"$5"` is a price. So a value of
  *   set_instance_properties, and a defaultValue of add_ / edit_component_property, is resolved only
- *   when the property it belongs to is INSTANCE_SWAP.
+ *   when the property it belongs to is INSTANCE_SWAP. It is never a layer inside a clone
+ *   (`"$0[1:2]"`), which stays the literal it was.
+ *
+ * It also pairs a clone with its original, for the references that name a layer inside the copy.
  */
 
 interface Op {
@@ -33,7 +37,7 @@ type Bag = Record<string, unknown>;
 /** A reference to an op before this one, or null — anything else can only be literal. */
 const earlierRef = (value: unknown, opIndex: number): BatchRef | null => {
   const ref = parseBatchRef(value);
-  return ref !== null && ref.index < opIndex ? ref : null;
+  return ref !== null && ref.layer === undefined && ref.index < opIndex ? ref : null;
 };
 
 /** A key or value whose meaning depends on a property's type, and that could name an earlier op. */
@@ -97,6 +101,64 @@ const propertyTypes = async (
 };
 
 /**
+ * The copy's id of each layer a later op names inside the clone op `cloneIndex` made, keyed by the
+ * reference's own text. Read right after the clone ran, while the two trees still match: a layer is
+ * found by its position under the original, which a later op may change on either side. One that is
+ * not inside the original is left out, and the op naming it says so.
+ */
+export const mapCopiedLayers = async (
+  figmaCtx: typeof figma,
+  ops: readonly Op[],
+  cloneIndex: number,
+  results: readonly unknown[],
+): Promise<ReadonlyMap<string, string> | undefined> => {
+  const wanted = new Set(
+    ops.flatMap((op, i) =>
+      i <= cloneIndex
+        ? []
+        : findOpRefs(op, i).flatMap(({ ref }) =>
+            ref.index === cloneIndex && ref.layer !== undefined ? [ref.layer] : [],
+          ),
+    ),
+  );
+  if (wanted.size === 0) return undefined;
+
+  const nodeIdOf = (index: number): unknown => (results[index] as Bag | null)?.nodeId;
+  const rootId = (ops[cloneIndex]!.params as Bag).nodeId;
+  const copy = await figmaCtx.getNodeByIdAsync(nodeIdOf(cloneIndex) as string);
+
+  const pairs = await Promise.all(
+    [...wanted].map(async (layer): Promise<[string, string][]> => {
+      const made = parseBatchRef(layer);
+      const id = made === null ? layer : nodeIdOf(made.index);
+      // From the layer up to the original, then down the copy by the same positions. Positions are
+      // read only once the original is reached: above it may be a page that is not loaded.
+      const chain: BaseNode[] = [];
+      let node = typeof id === 'string' ? await figmaCtx.getNodeByIdAsync(id) : null;
+      while (node !== null && node.id !== rootId) {
+        chain.unshift(node);
+        node = node.parent;
+      }
+      if (node === null) return [];
+      let original: BaseNode = node;
+      let counterpart: BaseNode | undefined = copy ?? undefined;
+      for (const child of chain) {
+        const index = (original as BaseNode & ChildrenMixin).children.findIndex(
+          sibling => sibling.id === child.id,
+        );
+        counterpart =
+          counterpart !== undefined && 'children' in counterpart
+            ? counterpart.children[index]
+            : undefined;
+        original = child;
+      }
+      return counterpart === undefined ? [] : [[layer, counterpart.id]];
+    }),
+  );
+  return new Map(pairs.flat());
+};
+
+/**
  * One op's arguments with every reference replaced by what it names. Comes back as the same object
  * when there is nothing to resolve. Throws (naming the op, the position and what the earlier result
  * carries) when a reference names something its op did not produce.
@@ -107,10 +169,11 @@ export const resolveOpRefs = async (
   opIndex: number,
   results: readonly unknown[],
   tools: readonly string[],
+  copies: CopiedLayers = [],
 ): Promise<unknown> => {
   const resolve = (site: BatchRefSite): string => {
     const ref = parseBatchRef(site.value);
-    return ref === null ? site.value : resolveBatchRef(ref, site, opIndex, results, tools);
+    return ref === null ? site.value : resolveBatchRef(ref, site, opIndex, results, tools, copies);
   };
   const toNode = (ref: BatchRef, path: string, value: string): string =>
     resolveBatchRef(ref, { path, field: 'nodeId', value }, opIndex, results, tools);

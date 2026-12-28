@@ -123,7 +123,9 @@ hierarchy. An `empty: true` export means the node rendered nothing (hidden / off
 - **One section, one `batch`.** A whole subtree — container → rows → text, the sizing and bindings
   on them — goes in a single atomic `batch`: an op names what an earlier op created as `"$N"` (op N's
   id) in any id argument, e.g. `parentId: "$0"`, `nodeIds: ["$2", "$3"]`, `variableId: "$1"`, or
-  `"$0.defaultModeId"` for a named result key. One call, one Cmd+Z step, and a failure rolls the whole
+  `"$0.defaultModeId"` for a named result key. For repeated rows, `clone_node` one and edit the copy
+  through the original's layer ids: `"$N[12:5]"` is the copy, in op N's clone, of layer `12:5`, and
+  `"$N[$1]"` of the layer op 1 made. One call, one Cmd+Z step, and a failure rolls the whole
   section back instead of leaving half of it behind. Text is never read as a reference.
 - **Notes for whoever builds it go in annotations**, not in a text layer on the canvas:
   `set_annotations` (`nodeId`, `annotations: [{ label | labelMarkdown, categoryId?, properties? }]`)

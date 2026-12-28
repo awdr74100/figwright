@@ -747,6 +747,20 @@ describe('dispatchTool — a batch with references, forwarded by a follower', ()
     expect(seen.forwarded).toBe(0);
   });
 
+  it('holds a reference to a layer inside a clone to the release that added it', async () => {
+    const layer = {
+      ops: [
+        { tool: 'clone_node', params: { nodeId: '1:1' } },
+        { tool: 'group_nodes', params: { nodeIds: ['$0[1:2]', '1:3'] } },
+      ],
+    };
+    const { ctx, seen } = setup('0.8.1', [session('a', '0.8.1')]);
+    await expect(dispatchTool(ctx, 'batch', layer)).rejects.toThrow(/"file a" \(v0\.8\.1\)/);
+    expect(seen.forwarded).toBe(0);
+    // The other references still go through that pair.
+    await expect(dispatchTool(ctx, 'batch', REFS)).resolves.toEqual({ ok: true });
+  });
+
   it('forwards through an older leader when every plugin resolves them', async () => {
     const { ctx, seen } = setup('0.7.0', [session('a', '1.0.0')]);
     await expect(dispatchTool(ctx, 'batch', REFS)).resolves.toEqual({ ok: true });

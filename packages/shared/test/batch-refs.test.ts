@@ -4,11 +4,14 @@ import {
   batchHasRefs,
   batchRefOrderError,
   batchRefResultKeys,
+  batchRefsVersion,
   findBatchRefs,
   findOpRefs,
   parseBatchRef,
+  resolveBatchRef,
   resolveBatchRefs,
 } from '../src/batch-refs.js';
+import { BATCH_LAYER_REFS_VERSION, BATCH_REFS_VERSION, handlesBatchRefs } from '../src/version.js';
 
 describe('parseBatchRef', () => {
   it('reads "$N" and "$N.key"', () => {
@@ -303,5 +306,82 @@ describe('batchHasRefs', () => {
         ],
       }),
     ).toBe(true);
+  });
+});
+
+describe('references to a layer inside a clone ("$N[id]")', () => {
+  const ops = (value: string, first = 'clone_node') => [
+    { tool: first, params: { nodeId: '1:10' } },
+    { tool: 'set_text', params: { nodeId: value, characters: 'x' } },
+  ];
+
+  it('parses the original layer by its id or by the op that made it', () => {
+    expect(parseBatchRef('$0[1:2]')).toEqual({ index: 0, layer: '1:2' });
+    expect(parseBatchRef('$3[I1:2;3:4]')).toEqual({ index: 3, layer: 'I1:2;3:4' });
+    expect(parseBatchRef('$3[$1]')).toEqual({ index: 3, layer: '$1' });
+    for (const text of ['$0[]', '$0[a]', '$0[1:2', '$0[$1.key]', '$0.nodeId[1:2]', '[1:2]']) {
+      expect(parseBatchRef(text)).toBeNull();
+    }
+  });
+
+  it('resolves to the copy of that layer', () => {
+    const copies = [new Map([['1:2', '9:2']])];
+    expect(
+      resolveBatchRef(
+        { index: 0, key: undefined, layer: '1:2' },
+        { path: 'params.nodeId', field: 'nodeId', value: '$0[1:2]' },
+        1,
+        [{ nodeId: '9:1' }],
+        ['clone_node'],
+        copies,
+      ),
+    ).toBe('9:2');
+  });
+
+  it('says when the layer is not inside the original, or the argument takes no layer', () => {
+    const resolve = (field: string) => () =>
+      resolveBatchRef(
+        { index: 0, key: undefined, layer: '1:2' },
+        { path: `params.${field}`, field, value: '$0[1:2]' },
+        1,
+        [{ nodeId: '9:1' }],
+        ['clone_node'],
+      );
+    expect(resolve('nodeId')).toThrow(/1:2 is not inside the node op 0 cloned/);
+    expect(resolve('variableId')).toThrow(/variableId does not take a layer's id/);
+  });
+
+  it('is refused before anything runs when it can name no copy', () => {
+    expect(batchRefOrderError(ops('$0[1:2]'))).toBeNull();
+    expect(batchRefOrderError(ops('$0[1:2]', 'create_frame'))).toMatch(
+      /op 0 \(create_frame\) is not a clone_node/,
+    );
+    expect(batchRefOrderError(ops('$1[1:2]'))).toMatch(/\(this op\)/);
+    // Op 1 ran after the clone, so nothing it made is in the copy.
+    expect(
+      batchRefOrderError([
+        { tool: 'clone_node', params: { nodeId: '1:10' } },
+        { tool: 'create_text', params: { parentId: '1:10', characters: 'x' } },
+        { tool: 'set_text', params: { nodeId: '$0[$1]', characters: 'y' } },
+      ]),
+    ).toMatch(/op 1 runs after the clone \(op 0\)/);
+  });
+
+  it('leaves a property id that reads like one as the name it is', () => {
+    const op = {
+      tool: 'edit_component_property',
+      params: { componentId: '1:1', propertyId: '$0[1:2]' },
+    };
+    expect(findOpRefs(op, 1)).toEqual([]);
+  });
+
+  it('needs a newer plugin than the other references do', () => {
+    expect(batchRefsVersion({ ops: ops('$0[1:2]') })).toBe(BATCH_LAYER_REFS_VERSION);
+    expect(batchRefsVersion({ ops: ops('$0') })).toBe(BATCH_REFS_VERSION);
+    expect(batchRefsVersion({ ops: ops('1:2') })).toBeNull();
+    expect(handlesBatchRefs('0.8.1', '9.9.9', BATCH_LAYER_REFS_VERSION)).toBe(false);
+    expect(handlesBatchRefs('0.8.1', '9.9.9')).toBe(true);
+    // The dev halves built side by side, before the release that carries it.
+    expect(handlesBatchRefs('0.8.1', '0.8.1', BATCH_LAYER_REFS_VERSION)).toBe(true);
   });
 });

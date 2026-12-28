@@ -18,6 +18,7 @@ import { createBatchRenameNodesHandler } from '../../src/handlers/batch-rename-n
 import { SEGMENT_FIELDS, TEXT_RESTORED_FIELDS } from '../../src/handlers/batch-snapshot.js';
 import { createBatchHandler } from '../../src/handlers/batch.js';
 import { createBindVariableToNodeHandler } from '../../src/handlers/bind-variable-to-node.js';
+import { createCloneNodeHandler } from '../../src/handlers/clone-node.js';
 import { createCombineAsVariantsHandler } from '../../src/handlers/combine-as-variants.js';
 import { createSetComplexStrokeHandler } from '../../src/handlers/complex-stroke.js';
 import { createCreateComponentHandler } from '../../src/handlers/create-component.js';
@@ -4278,5 +4279,102 @@ describe('style documentation links in a batch', () => {
     await expect(
       handler({ ops: [{ tool: 'delete_measurement', params: { measurementId: '9:0' } }] }),
     ).rejects.toThrow(/not batchable — adding a measurement back mints a new id/);
+  });
+});
+
+describe('batch references to a layer inside a clone ("$N[id]")', () => {
+  /** A row (1:1) holding a label (1:2) and a cell (1:3) with a value (1:4), on page P0. */
+  const makeRow = () => {
+    const tree = makeTree();
+    const page = tree.node('P0', 'PAGE', null);
+    let seq = 0;
+    const copyOf = (source: TreeNode, parent: TreeNode | null): TreeNode => {
+      const copy = tree.node(`9:${(seq += 1)}`, String(source.type), parent, {
+        clone: source.clone,
+      });
+      copy.name = source.name;
+      for (const child of source.children ?? []) copyOf(child, copy);
+      return copy;
+    };
+    function clone(this: TreeNode): TreeNode {
+      return copyOf(this, page);
+    }
+    const row = tree.node('1:1', 'FRAME', page, { clone });
+    tree.node('1:2', 'RECTANGLE', row, { fills: [] });
+    const cell = tree.node('1:3', 'FRAME', row);
+    tree.node('1:4', 'RECTANGLE', cell);
+    Object.assign(tree.figmaCtx, {
+      currentPage: page,
+      createFrame: () => tree.node(`5:${(seq += 1)}`, 'FRAME', null, { x: 0, y: 0, clone }),
+    });
+    const handler = createBatchHandler(tree.figmaCtx, {
+      clone_node: createCloneNodeHandler(tree.figmaCtx),
+      create_frame: createCreateFrameHandler(tree.figmaCtx),
+      reparent_nodes: createReparentNodesHandler(tree.figmaCtx),
+      rename_node: createRenameNodeHandler(tree.figmaCtx),
+      set_fills: createSetFillsHandler(tree.figmaCtx),
+    });
+    return { ...tree, page, row, handler };
+  };
+  const names = (n: TreeNode): unknown =>
+    n.children === undefined ? n.name : [n.name, ...n.children.map(names)];
+
+  it('edits the copy and leaves the original alone', async () => {
+    const { page, handler } = makeRow();
+    await handler({
+      ops: [
+        { tool: 'clone_node', params: { nodeId: '1:1' } },
+        { tool: 'rename_node', params: { nodeId: '$0[1:2]', name: 'Label 2' } },
+        { tool: 'rename_node', params: { nodeId: '$0[1:4]', name: 'Value 2' } },
+        { tool: 'rename_node', params: { nodeId: '$0[1:1]', name: 'Row 2' } },
+      ],
+    });
+    expect(page.children!.map(names)).toEqual([
+      ['1:1', '1:2', ['1:3', '1:4']],
+      ['Row 2', 'Label 2', ['1:3', 'Value 2']],
+    ]);
+  });
+
+  it('finds the layers as they were when cloned, whatever a later op moves', async () => {
+    const { page, handler } = makeRow();
+    await handler({
+      ops: [
+        { tool: 'clone_node', params: { nodeId: '1:1' } },
+        { tool: 'reparent_nodes', params: { nodeIds: ['1:2'], newParentId: 'P0' } },
+        { tool: 'rename_node', params: { nodeId: '$0[1:2]', name: 'Label 2' } },
+        { tool: 'rename_node', params: { nodeId: '$0[1:4]', name: 'Value 2' } },
+      ],
+    });
+    expect(names(page.children![1]!)).toEqual(['1:1', 'Label 2', ['1:3', 'Value 2']]);
+  });
+
+  it('names a layer an earlier op in the batch made', async () => {
+    const { page, handler } = makeRow();
+    await handler({
+      ops: [
+        { tool: 'create_frame', params: { name: 'Card', parentId: 'P0' } },
+        { tool: 'create_frame', params: { name: 'Title', parentId: '$0' } },
+        { tool: 'clone_node', params: { nodeId: '$0' } },
+        { tool: 'rename_node', params: { nodeId: '$2[$1]', name: 'Title 2' } },
+      ],
+    });
+    expect(page.children!.slice(1).map(names)).toEqual([
+      ['Card', ['Title']],
+      ['Card', ['Title 2']],
+    ]);
+  });
+
+  it('rolls the clone back when the layer is not inside the original', async () => {
+    const { page, node, handler } = makeRow();
+    node('1:9', 'RECTANGLE', page);
+    await expect(
+      handler({
+        ops: [
+          { tool: 'clone_node', params: { nodeId: '1:1' } },
+          { tool: 'rename_node', params: { nodeId: '$0[1:9]', name: 'x' } },
+        ],
+      }),
+    ).rejects.toThrow(/rolled back 1 applied op\(s\).*1:9 is not inside the node op 0 cloned/);
+    expect(ids(page)).toEqual(['1:1', '1:9']);
   });
 });

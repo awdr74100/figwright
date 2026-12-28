@@ -16,7 +16,7 @@ import {
   type InstanceGuard,
   restoreOverrideGuard,
 } from './batch-overrides.js';
-import { opNeedsEarlierResults, resolveOpRefs } from './batch-refs.js';
+import { mapCopiedLayers, opNeedsEarlierResults, resolveOpRefs } from './batch-refs.js';
 import {
   type BindingSnapshot,
   captureBindings,
@@ -2808,13 +2808,18 @@ export const createBatchHandler =
     // Phase 2 — apply in order; roll back already-applied ops on the first failure.
     const results: unknown[] = [];
     const tools = ops.map(op => op.tool);
+    const copies: (ReadonlyMap<string, string> | undefined)[] = [];
     /* eslint-disable no-await-in-loop -- apply order is significant and rollback needs partial results */
     for (let i = 0; i < ops.length; i += 1) {
       let op = ops[i]!;
       try {
+        // Here rather than right after the clone, so a failure to read it still rolls the clone back.
+        if (tools[i - 1] === 'clone_node') {
+          copies[i - 1] = await mapCopiedLayers(figmaCtx, ops, i - 1, results);
+        }
         if (op.deferred) {
           // Undo is handed the arguments the op actually ran with, never the references.
-          op = { ...op, params: await resolveOpRefs(figmaCtx, op, i, results, tools) };
+          op = { ...op, params: await resolveOpRefs(figmaCtx, op, i, results, tools, copies) };
           ops[i] = op;
         }
         if (firstDeferred !== -1 && i >= firstDeferred)
