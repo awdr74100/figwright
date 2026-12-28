@@ -2,7 +2,7 @@ import type { ListFilesResult } from '@figwright/shared';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import type { PluginSessionInfo } from '../../src/routing/sessions.js';
-import { clearFileTarget, setFileTarget } from '../../src/routing/target.js';
+import { clearFileTarget, getFileTarget, setFileTarget } from '../../src/routing/target.js';
 import { handleListFiles, type SessionDispatch } from '../../src/tools/list-files.js';
 
 const session = (
@@ -48,6 +48,41 @@ describe('handleListFiles', () => {
       ['s-1', true, false],
       ['s-2', false, true],
     ]);
+  });
+
+  it('still marks the claimed file after its panel was reopened under a new session', async () => {
+    const claim = { sessionId: 's-old', fileName: 'Marketing' };
+    setFileTarget(claim);
+    const { files } = await handleListFiles(
+      // A session that just connected has not told the server its file name yet.
+      [session('s-new', null), session('s-1', 'Brand')],
+      replying({ 's-new': 'Marketing', 's-1': 'Brand' }),
+    );
+    expect(files.map(f => [f.sessionId, f.bound])).toEqual([
+      ['s-new', true],
+      ['s-1', false],
+    ]);
+    // Listing is a read: adopting the new session stays with the next call that needs it.
+    expect(getFileTarget()).toEqual(claim);
+  });
+
+  it('marks nothing when the claimed session is gone and its name cannot pick one', async () => {
+    setFileTarget({ sessionId: 's-old', fileName: 'Brand' });
+    const twice = await handleListFiles(
+      [session('s-1', 'Brand'), session('s-2', 'Brand')],
+      replying({ 's-1': 'Brand', 's-2': 'Brand' }),
+    );
+    expect(twice.files.map(f => f.bound)).toEqual([false, false]);
+
+    const closed = await handleListFiles(
+      [session('s-3', 'Marketing')],
+      replying({ 's-3': 'Marketing' }),
+    );
+    expect(closed.files.map(f => f.bound)).toEqual([false]);
+
+    setFileTarget({ sessionId: 's-old', fileName: null });
+    const unnamed = await handleListFiles([session('s-1', 'Brand')], replying({ 's-1': 'Brand' }));
+    expect(unnamed.files.map(f => f.bound)).toEqual([false]);
   });
 
   it('fills in a name the server never learned by asking the plugin', async () => {
