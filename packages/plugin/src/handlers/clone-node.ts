@@ -13,14 +13,16 @@ export const createCloneNodeHandler =
     }
     const copy = (node as SceneNode).clone();
 
-    // Place the copy alongside the original (or the current page if the original is detached). Figma
-    // makes the copy on the current page; when it refuses the move (a layer inside an instance:
+    // Place the copy right after the original (or on the current page if the original is detached), as
+    // Figma's own duplicate does: in auto layout the child order is the visual order. Figma makes the
+    // copy on the current page; when it refuses the move (a layer inside an instance:
     // "New parent is an instance or is inside of an instance", measured) the copy is removed, so a
     // refused clone leaves nothing behind.
     const parent = (node as SceneNode).parent;
     try {
-      if (parent !== null && 'appendChild' in parent) {
-        (parent as ChildrenMixin).appendChild(copy);
+      if (parent !== null && 'insertChild' in parent) {
+        const container = parent as ChildrenMixin;
+        container.insertChild(container.children.indexOf(node as SceneNode) + 1, copy);
       } else {
         figmaCtx.currentPage.appendChild(copy);
       }
