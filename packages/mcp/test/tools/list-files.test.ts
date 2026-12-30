@@ -66,6 +66,29 @@ describe('handleListFiles', () => {
     expect(getFileTarget()).toEqual(claim);
   });
 
+  it('marks the claimed session itself while it is connected, whatever the names say', async () => {
+    // Two copies of one file: the name fits both, and the claim is still exactly one of them.
+    setFileTarget({ sessionId: 's-1', fileName: 'Brand' });
+    const twins = await handleListFiles(
+      [session('s-2', 'Brand'), session('s-1', 'Brand')],
+      replying({ 's-1': 'Brand', 's-2': 'Brand' }),
+    );
+    expect(twins.files.map(f => [f.sessionId, f.bound])).toEqual([
+      ['s-2', false],
+      ['s-1', true],
+    ]);
+
+    // The claimed file was renamed, and another open file now has its old name.
+    const renamed = await handleListFiles(
+      [session('s-2', 'Brand'), session('s-1', 'Brand v2')],
+      replying({ 's-1': 'Brand v2', 's-2': 'Brand' }),
+    );
+    expect(renamed.files.map(f => [f.sessionId, f.bound])).toEqual([
+      ['s-2', false],
+      ['s-1', true],
+    ]);
+  });
+
   it('marks nothing when the claimed session is gone and its name cannot pick one', async () => {
     setFileTarget({ sessionId: 's-old', fileName: 'Brand' });
     const twice = await handleListFiles(
