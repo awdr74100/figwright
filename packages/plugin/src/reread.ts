@@ -24,12 +24,15 @@ const ATTEMPTS = 3;
 export const readErrorOf = (node: SceneNode, error: unknown): unknown =>
   node.removed ? new LayersChangedError() : error;
 
-/** Run `read`, and again from the start when layers went missing under it. */
-export const rereadIfChanged = async <T>(read: () => Promise<T>): Promise<T> => {
+/**
+ * Run `read`, and again from the start when layers went missing under it. `read` is told when no
+ * attempt is left after this one, for a step that can still answer without the missing layer.
+ */
+export const rereadIfChanged = async <T>(read: (last: boolean) => Promise<T>): Promise<T> => {
   for (let attempt = 1; ; attempt += 1) {
     try {
       // eslint-disable-next-line no-await-in-loop -- each attempt starts once the last one failed
-      return await read();
+      return await read(attempt === ATTEMPTS);
     } catch (error) {
       if (!(error instanceof LayersChangedError) || attempt === ATTEMPTS) throw error;
     }

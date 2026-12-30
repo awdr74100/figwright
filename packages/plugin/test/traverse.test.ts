@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 
+import { LayersChangedError } from '../src/reread.js';
 import { collectMatches, flattenForest, resolveScope, walk } from '../src/traverse.js';
 
 const node = (id: string, type: string, children?: SceneNode[]): SceneNode =>
@@ -66,7 +67,7 @@ describe('collectMatches', () => {
     expect(reads()).toBe(1);
   });
 
-  it('leaves out a node deleted while it walks, and passes any other failure on', async () => {
+  it('starts over for a node gone while it walks, unless told to leave it out', async () => {
     const reads = (removed: boolean) =>
       ({
         id: 'x',
@@ -76,9 +77,13 @@ describe('collectMatches', () => {
         },
       }) as unknown as SceneNode;
     const isText = (n: SceneNode): boolean => n.type === 'TEXT';
-    const found = await collectMatches([node('a', 'TEXT'), reads(true), node('b', 'TEXT')], isText);
+    const nodes = [node('a', 'TEXT'), reads(true), node('b', 'TEXT')];
+    await expect(collectMatches(nodes, isText)).rejects.toBeInstanceOf(LayersChangedError);
+    const found = await collectMatches(nodes, isText, true);
     expect(found.map(n => n.id)).toEqual(['a', 'b']);
+    // Any other failure is passed on, either way.
     await expect(collectMatches([reads(false)], isText)).rejects.toThrow('does not exist');
+    await expect(collectMatches([reads(false)], isText, true)).rejects.toThrow('does not exist');
   });
 
   it('hands the thread back to Figma during a long walk', async () => {

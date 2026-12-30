@@ -31,12 +31,15 @@ export function* walk(nodes: readonly SceneNode[]): Generator<SceneNode> {
  * The nodes {@link walk} would yield that satisfy `match`, in the same order — but collected
  * cooperatively, handing the thread back to Figma between slices. A page-wide walk is all native
  * getter reads and measured ~8–12s for a 32k-instance page; done in one go it froze the editor and
- * every other call for that long. A node deleted between two slices is left out: reading one throws
- * (measured: one deletion failed a whole scan), and it is no longer in the document to be matched.
+ * every other call for that long. A node gone between two slices makes it start over (reread.ts):
+ * an ungrouped one leaves its children in the document, and leaving it out answered ok without them
+ * (measured). With `skipGone`, for the last attempt, it is left out: under edits that never pause
+ * that still finds every layer but the ones just moved.
  */
 export const collectMatches = async (
   nodes: readonly SceneNode[],
   match: (node: SceneNode) => boolean,
+  skipGone = false,
 ): Promise<SceneNode[]> => {
   const out: SceneNode[] = [];
   const stack = nodes.toReversed();
@@ -48,7 +51,7 @@ export const collectMatches = async (
       if (match(node)) out.push(node);
       children = childrenOf(node);
     } catch (error) {
-      if (!node.removed) throw error;
+      if (!node.removed || !skipGone) throw readErrorOf(node, error);
     }
     if (children !== null) {
       for (let i = children.length - 1; i >= 0; i -= 1) stack.push(children[i]!);

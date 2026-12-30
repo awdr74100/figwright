@@ -19,7 +19,7 @@ export const createSearchNodesHandler =
 
     const needle = typeof p.name === 'string' ? p.name.toLowerCase() : null;
     const wantType = typeof p.type === 'string' ? p.type : null;
-    return rereadIfChanged(async () => {
+    return rereadIfChanged(async last => {
       const scope = await resolveScope(figmaCtx, p.root);
 
       // Type first: `name` is a native getter, and a node the type already excludes need not pay it.
@@ -28,6 +28,7 @@ export const createSearchNodesHandler =
         node =>
           (wantType === null || node.type === wantType) &&
           (needle === null || node.name.toLowerCase().includes(needle)),
+        last,
       );
       return toNodeListResult(matches, await serializeFlatNodes(matches, resultCharBudget()));
     });
