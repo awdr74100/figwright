@@ -53,7 +53,7 @@
  * keeps the warning meaningful: a plugin one patch behind a server that changed no arguments is
  * fine, and crying wolf there would teach an agent to discount the warning that matters.
  */
-export const MIN_PLUGIN_VERSION = '0.8.0';
+export const MIN_PLUGIN_VERSION = '0.9.0';
 
 const parse = (version: string): { core: [number, number, number]; pre: string | null } | null => {
   const match = /^(\d+)\.(\d+)\.(\d+)(?:-([\w.-]+))?(?:\+[\w.-]+)?$/.exec(version);
@@ -188,9 +188,8 @@ export const BATCH_REFS_VERSION = '0.8.0';
 
 /**
  * The first release that handles a reference to a layer inside a clone (`"$0[1:2]"`). Older plugins
- * misread it the same way, so a batch with one is not sent to them either. Unlike
- * `BATCH_REFS_VERSION` it may be above `MIN_PLUGIN_VERSION`: every other call still works on those
- * plugins, and the refusal itself says to update.
+ * misread it the same way, so a batch with one is not sent to them either. The refusal itself says
+ * to update.
  */
 export const BATCH_LAYER_REFS_VERSION = '0.9.0';
 
