@@ -19,7 +19,7 @@
     "get_viewport": [],
     "get_fonts": [],
     "get_annotations": ["measurements", "nodeId"],
-    "get_reactions": ["nodeId"],
+    "get_reactions": ["nodeId", "root"],
     "get_motion_styles": [],
     "get_node_motion": ["nodeId"],
     "get_motion_context": ["nodeId"],

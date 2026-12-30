@@ -33,6 +33,7 @@ describe('tool budgets', () => {
       'search_nodes',
       'scan_nodes_by_types',
       'scan_text_nodes',
+      'get_reactions',
       'get_local_components',
       // A library import can wait on Figma's throttled timers in a background file.
       'import_variable',

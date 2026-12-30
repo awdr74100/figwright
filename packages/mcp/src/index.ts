@@ -1,12 +1,6 @@
 // Must stay the first import: the crash guard has to be in place before any other module runs.
 import './process-guard-install.js';
-import {
-  DEFAULT_PORT,
-  type GetScreenshotResult,
-  newId,
-  PROTOCOL_VERSION,
-  type SearchNodesResult,
-} from '@figwright/shared';
+import { DEFAULT_PORT, type GetScreenshotResult, newId, PROTOCOL_VERSION } from '@figwright/shared';
 import { McpServer } from '@modelcontextprotocol/server';
 import type { CallToolResult, ServerContext } from '@modelcontextprotocol/server';
 import { serveStdio, StdioServerTransport } from '@modelcontextprotocol/server/stdio';
@@ -38,6 +32,7 @@ import { DESIGN_DIFF_TOOL_NAME, handleDesignDiff } from './tools/design-diff.js'
 import { EXPORT_PDF_TOOL_NAME, handleExportPdf } from './tools/export-pdf.js';
 import { EXPORT_VIDEO_TOOL_NAME, handleExportVideo } from './tools/export-video.js';
 import { GET_DESIGN_CONTEXT_TOOL_NAME } from './tools/get-design-context.js';
+import { GET_REACTIONS_TOOL_NAME } from './tools/get-reactions.js';
 import { GET_SCREENSHOT_TOOL_NAME, screenshotContent } from './tools/get-screenshot.js';
 import { handleIconMap, ICON_MAP_TOOL_NAME } from './tools/icon-map.js';
 import {
@@ -50,7 +45,7 @@ import { handleListFiles, LIST_FILES_TOOL_NAME } from './tools/list-files.js';
 import { captureNotices, withRoutingNotice, withSkewNotice } from './tools/notices.js';
 import { formatPingResult, handlePing, pingTool } from './tools/ping.js';
 import { ALL_TOOL_SPECS } from './tools/registry.js';
-import { assertWithinLimit, fitNodeList } from './tools/result-budget.js';
+import { assertWithinLimit, fitNodeList, type NodeList } from './tools/result-budget.js';
 import { handleSaveImageFills, SAVE_IMAGE_FILLS_TOOL_NAME } from './tools/save-image-fills.js';
 import { handleSaveScreenshots, SAVE_SCREENSHOTS_TOOL_NAME } from './tools/save-screenshots.js';
 import { handleScanComponents, SCAN_COMPONENTS_TOOL_NAME } from './tools/scan-components.js';
@@ -144,7 +139,12 @@ const textResult = (data: unknown): CallToolResult => ({
 const nodeListHandler =
   (tool: string, narrowWith: string): ToolHandler =>
   async args =>
-    textResult(fitNodeList((await dispatch(tool, args)) as SearchNodesResult, narrowWith));
+    textResult(fitNodeList((await dispatch(tool, args)) as NodeList<unknown>, narrowWith));
+
+const scanReactions = nodeListHandler(
+  GET_REACTIONS_TOOL_NAME,
+  'pass root (a frame or section id) to scope it',
+);
 
 // Tools whose result isn't just JSON.stringify(dispatch(...)): ping reports election state, the
 // server-local tools read the filesystem (some reusing dispatch), and get_screenshot returns an
@@ -199,6 +199,11 @@ const SPECIAL_HANDLERS: Record<string, ToolHandler> = {
     SCAN_TEXT_NODES_TOOL_NAME,
     'pass root (a frame or section id) to scope it',
   ),
+  // One node's reactions, or without nodeId a list over a subtree, cut like the scans' when too long.
+  [GET_REACTIONS_TOOL_NAME]: async args =>
+    args.nodeId === undefined
+      ? scanReactions(args)
+      : textResult(await dispatch(GET_REACTIONS_TOOL_NAME, args)),
   [ANALYZE_PROJECT_TOOL_NAME]: async args => textResult(await handleAnalyzeProject(args)),
   [SCAN_COMPONENTS_TOOL_NAME]: async args => textResult(await handleScanComponents(args)),
   [COMPONENT_MAP_TOOL_NAME]: async args =>

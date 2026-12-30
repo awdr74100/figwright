@@ -837,6 +837,26 @@ describe.skipIf(!existsSync(DIST_ENTRY))('MCP wire contract (built dist)', () =>
       });
     }, 60_000);
 
+    it('trims a scan of reactions the same way, and leaves one node’s read as it is', async () => {
+      const get_reactions = (params: unknown): unknown => {
+        const { nodeId } = params as { nodeId?: string };
+        return nodeId === undefined ? { nodes: nodes(9_000) } : { nodeId, reactions: [] };
+      };
+      await withPlugin({ get_reactions }, async server => {
+        const scan = await server.send('tools/call', { name: 'get_reactions', arguments: {} });
+        expect(server.lineBytes.get(2)).toBeLessThan(CLIENT_MESSAGE_LIMIT_BYTES);
+        expect(JSON.parse(textOf(scan))).toMatchObject({
+          note: expect.stringMatching(/of 9,000 matching nodes.*pass root/),
+          matchCount: 9_000,
+        });
+        const one = await server.send('tools/call', {
+          name: 'get_reactions',
+          arguments: { nodeId: '1:2' },
+        });
+        expect(JSON.parse(textOf(one))).toEqual({ nodeId: '1:2', reactions: [] });
+      });
+    }, 60_000);
+
     it('delivers a node list just under the limit whole, with no note', async () => {
       // As many nodes as fit the list budget with ~1 KB to spare: everything that arrived whole
       // before the limit existed has to keep arriving whole.
