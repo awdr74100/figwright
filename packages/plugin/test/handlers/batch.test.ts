@@ -442,6 +442,44 @@ describe('batch handler', () => {
     expect(store.get('1:1')).toMatchObject({ name: 'A' }); // first op never applied
   });
 
+  it('walks the list its ops share once, however many there are', async () => {
+    const box = {
+      width: 10,
+      height: 10,
+      relativeTransform: [
+        [1, 0, 0],
+        [0, 1, 0],
+      ],
+    };
+    const list: Record<string, unknown> = {
+      id: 'L',
+      type: 'FRAME',
+      layoutMode: 'VERTICAL',
+      parent: { id: 'P', type: 'PAGE' },
+      ...box,
+    };
+    const row = (id: string) => ({
+      id,
+      type: 'RECTANGLE',
+      parent: list,
+      resize: () => undefined,
+      ...box,
+    });
+    const rows = [row('1:1'), row('1:2'), row('1:3')];
+    const findAll = vi.fn<() => unknown[]>(() => rows);
+    Object.assign(list, { children: rows, findAll });
+    const { figmaCtx } = makeFigma(Object.fromEntries([list, ...rows].map(n => [n.id, n])));
+    const handler = createBatchHandler(figmaCtx, { resize_nodes: async () => ({ ok: true }) });
+
+    await handler({
+      ops: rows.map(({ id }) => ({
+        tool: 'resize_nodes',
+        params: { nodeIds: [id], width: 20, height: 20 },
+      })),
+    });
+    expect(findAll).toHaveBeenCalledTimes(1);
+  });
+
   it('aborts in the capture phase (bad node id) before any op is applied', async () => {
     const { figmaCtx, store } = makeFigma({ '1:1': { id: '1:1', name: 'A' } });
     const handler = createBatchHandler(figmaCtx, realWrites(figmaCtx));

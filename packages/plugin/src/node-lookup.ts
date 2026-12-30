@@ -27,9 +27,13 @@ const walkFromInstanceRoot = async (
  *
  * Wrapping here, where the handler map is built, covers every handler and helper without touching
  * their call sites. The proxy forwards to `figmaCtx` over an empty target, so getters and setters
- * (`skipInvisibleInstanceChildren`) run on the real API object.
+ * (`skipInvisibleInstanceChildren`) run on the real API object. `loadFontAsync` replaces Figma's
+ * for the same callers (see batch-fonts.ts).
  */
-export const withInstanceIdLookup = (figmaCtx: typeof figma): typeof figma => {
+export const withInstanceIdLookup = (
+  figmaCtx: typeof figma,
+  loadFontAsync?: (font: FontName) => Promise<void>,
+): typeof figma => {
   let byIdRejected = false;
   const getNodeByIdAsync = async (id: string): Promise<BaseNode | null> => {
     const root = INSTANCE_QUALIFIED.exec(id)?.[1];
@@ -45,6 +49,7 @@ export const withInstanceIdLookup = (figmaCtx: typeof figma): typeof figma => {
   return new Proxy({} as typeof figma, {
     get: (_, prop) => {
       if (prop === 'getNodeByIdAsync') return getNodeByIdAsync;
+      if (prop === 'loadFontAsync' && loadFontAsync !== undefined) return loadFontAsync;
       const value: unknown = Reflect.get(figmaCtx, prop);
       return typeof value === 'function' ? value.bind(figmaCtx) : value;
     },

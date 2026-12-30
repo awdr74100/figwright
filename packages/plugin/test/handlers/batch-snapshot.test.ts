@@ -433,6 +433,55 @@ describe('layout scope', () => {
     expect(scope.map(s => s.id)).toEqual(['AL', 'ABS']);
   });
 
+  it('walks a region once for ops that capture together, and records the same boxes', async () => {
+    const t = [
+      [1, 0, 0],
+      [0, 1, 0],
+    ];
+    const box = { width: 5, height: 5, relativeTransform: t };
+    const al: Node = { id: 'AL', type: 'FRAME', layoutMode: 'VERTICAL', ...box };
+    al.parent = { id: 'PAGE', type: 'PAGE' };
+    // Empty hugging rows: each is recorded only for the op that climbs through it.
+    const row = (id: string): Node => ({
+      id,
+      type: 'FRAME',
+      parent: al,
+      layoutMode: 'HORIZONTAL',
+      layoutSizingHorizontal: 'HUG',
+      visible: true,
+      children: [],
+      ...box,
+    });
+    const rows = [row('R1'), row('R2')];
+    const pinned: Node = {
+      id: 'ABS',
+      type: 'RECTANGLE',
+      parent: al,
+      layoutPositioning: 'ABSOLUTE',
+      ...box,
+    };
+    let walked = 0;
+    al.findAll = () => {
+      walked += 1;
+      return [...rows, pinned];
+    };
+    al.children = [...rows, pinned];
+    const ctx = ctxFor(new Map<string, Node>([al, ...rows, pinned].map(n => [n.id, n])));
+
+    const alone = [await captureLayoutScope(ctx, ['R1']), await captureLayoutScope(ctx, ['R2'])];
+    expect(walked).toBe(2);
+    const walks = new Map();
+    const together = await Promise.all(
+      ['R1', 'R2'].map(async id => captureLayoutScope(ctx, [id], walks)),
+    );
+    expect(walked).toBe(3);
+    expect(together).toEqual(alone);
+    expect(together.map(scope => scope.map(s => s.id))).toEqual([
+      ['AL', 'R1', 'ABS'],
+      ['AL', 'R2', 'ABS'],
+    ]);
+  });
+
   it('records a hugging frame the layout cannot size back, in the flow or not', async () => {
     const t = [
       [1, 0, 0],

@@ -947,6 +947,16 @@ export const restoreGeometry = (node: SceneNode, snapshot: GeometrySnapshot): vo
 /** Snapshot of every box a size change can move by constraints, within the affected region. */
 export type LayoutScope = GeometrySnapshot[];
 
+/**
+ * The regions already walked, by their top node, for ops that capture together: nothing is written
+ * between them, so each would read the same boxes. 300 text ops on one list walked that list 300
+ * times, 2.4–5 s of the batch (measured). Never kept past the first write.
+ */
+export type LayoutWalks = Map<
+  string,
+  { node: SceneNode; id: string; owned?: boolean; geometry?: GeometrySnapshot }[]
+>;
+
 const isAutoLayout = (node: BaseNode | null | undefined): boolean =>
   node !== null &&
   node !== undefined &&
@@ -1016,6 +1026,7 @@ export const keepsLastSize = (node: BaseNode): boolean => {
 export const captureLayoutScope = async (
   figmaCtx: typeof figma,
   ids: readonly string[],
+  walks: LayoutWalks = new Map(),
 ): Promise<LayoutScope> => {
   const roots = new Map<string, SceneNode>();
   // The climb itself: each node the op reaches and the coupled frames above it.
@@ -1035,12 +1046,20 @@ export const captureLayoutScope = async (
   const scope: LayoutScope = [];
   const seen = new Set<string>();
   for (const root of roots.values()) {
-    const all: SceneNode[] = [root];
-    if ('findAll' in root) all.push(...(root as ChildrenMixin).findAll(() => true));
-    for (const n of all) {
-      if (seen.has(n.id) || !(ownsBox(n) || (climbed.has(n.id) && keepsLastSize(n)))) continue;
-      seen.add(n.id);
-      scope.push(captureGeometry(n));
+    let walk = walks.get(root.id);
+    if (walk === undefined) {
+      const all: SceneNode[] = [root];
+      if ('findAll' in root) all.push(...(root as ChildrenMixin).findAll(() => true));
+      walk = all.map(node => ({ node, id: node.id }));
+      walks.set(root.id, walk);
+    }
+    for (const box of walk) {
+      if (seen.has(box.id)) continue;
+      box.owned ??= ownsBox(box.node);
+      if (!box.owned && !(climbed.has(box.id) && keepsLastSize(box.node))) continue;
+      seen.add(box.id);
+      box.geometry ??= captureGeometry(box.node);
+      scope.push(box.geometry);
     }
   }
   return scope;
