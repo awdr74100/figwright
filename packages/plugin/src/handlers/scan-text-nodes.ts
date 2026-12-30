@@ -8,7 +8,7 @@ export const createScanTextNodesHandler =
   (figmaCtx: typeof figma): SandboxToolHandler =>
   async params => {
     const root = (params as { root?: unknown } | null)?.root;
-    return rereadIfChanged(async () => {
+    return rereadIfChanged(async last => {
       const scope = await resolveScope(figmaCtx, root);
 
       // Text set along a path is copy too — the wording of a badge or a seal — and so is the caption
@@ -17,6 +17,7 @@ export const createScanTextNodesHandler =
         scope,
         node =>
           node.type === 'TEXT' || node.type === 'TEXT_PATH' || TEXT_SUBLAYER_TYPES.has(node.type),
+        last,
       );
       return toNodeListResult(matches, await serializeFlatNodes(matches, resultCharBudget()));
     });

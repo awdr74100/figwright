@@ -15,10 +15,10 @@ export const createScanNodesByTypesHandler =
       throw new TypeError('scan_nodes_by_types: types must be a non-empty string[]');
     }
     const types = new Set(p.types as readonly string[]);
-    return rereadIfChanged(async () => {
+    return rereadIfChanged(async last => {
       const scope = await resolveScope(figmaCtx, p.root);
 
-      const matches = await collectMatches(scope, node => types.has(node.type));
+      const matches = await collectMatches(scope, node => types.has(node.type), last);
       return toNodeListResult(matches, await serializeFlatNodes(matches, resultCharBudget()));
     });
   };

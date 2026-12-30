@@ -7,6 +7,7 @@ import type {
 } from '@figwright/shared';
 
 import type { SandboxToolHandler } from '../dispatcher.js';
+import { rereadIfChanged } from '../reread.js';
 import { resultCharBudget } from '../serializer.js';
 import { collectMatches, resolveScope } from '../traverse.js';
 
@@ -48,23 +49,28 @@ const reactionsOf = (node: BaseNode): readonly Reaction[] => {
 const scanReactions = async (
   figmaCtx: typeof figma,
   root: unknown,
+  last: boolean,
 ): Promise<ScanReactionsResult> => {
   const budget = resultCharBudget();
   const nodes: ScanReactionsResult['nodes'] = [];
-  const matches = await collectMatches(await resolveScope(figmaCtx, root), node => {
-    const reactions = reactionsOf(node);
-    if (reactions.length === 0) return false;
-    if (budget.used <= budget.limit) {
-      const entry = {
-        nodeId: node.id,
-        name: node.name,
-        reactions: reactions.map(serializeReaction),
-      };
-      nodes.push(entry);
-      budget.used += JSON.stringify(entry).length + 1;
-    }
-    return true;
-  });
+  const matches = await collectMatches(
+    await resolveScope(figmaCtx, root),
+    node => {
+      const reactions = reactionsOf(node);
+      if (reactions.length === 0) return false;
+      if (budget.used <= budget.limit) {
+        const entry = {
+          nodeId: node.id,
+          name: node.name,
+          reactions: reactions.map(serializeReaction),
+        };
+        nodes.push(entry);
+        budget.used += JSON.stringify(entry).length + 1;
+      }
+      return true;
+    },
+    last,
+  );
   return nodes.length === matches.length ? { nodes } : { matchCount: matches.length, nodes };
 };
 
@@ -72,7 +78,9 @@ export const createGetReactionsHandler =
   (figmaCtx: typeof figma): SandboxToolHandler =>
   async params => {
     const { nodeId, root } = (params ?? {}) as { nodeId?: unknown; root?: unknown };
-    if (nodeId === undefined) return scanReactions(figmaCtx, root);
+    if (nodeId === undefined) {
+      return rereadIfChanged(last => scanReactions(figmaCtx, root, last));
+    }
     if (root !== undefined) {
       throw new TypeError('get_reactions: pass nodeId (one node) or root (its subtree), not both');
     }

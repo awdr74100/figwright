@@ -4,6 +4,7 @@ import type { SandboxToolHandler } from '../src/dispatcher.js';
 import { createGetDocumentHandler } from '../src/handlers/get-document.js';
 import { createGetNodeHandler } from '../src/handlers/get-node.js';
 import { createGetNodesInfoHandler } from '../src/handlers/get-nodes-info.js';
+import { createGetReactionsHandler } from '../src/handlers/get-reactions.js';
 import { createGetSelectionHandler } from '../src/handlers/get-selection.js';
 import { createScanNodesByTypesHandler } from '../src/handlers/scan-nodes-by-types.js';
 import { createScanTextNodesHandler } from '../src/handlers/scan-text-nodes.js';
@@ -217,6 +218,60 @@ describe('a layer that goes missing while it is being read', () => {
       '2:3',
       '2:4',
     ]);
+  });
+
+  describe('while the scan is still looking for matches', () => {
+    /** The file, with `edit` run as the walk reaches the group and before it reads anything of it. */
+    const editedAtGroup = (edit: (file: ReturnType<typeof makeFile>) => void) => {
+      const file = makeFile(() => undefined);
+      const group = file.page.children![0]!.children![1]!;
+      Object.assign(group.children![0]!, { reactions: [{ trigger: null, actions: [] }] });
+      let edited = false;
+      for (const key of ['type', 'name', 'children'] as const) {
+        const value = (group as unknown as Record<string, unknown>)[key];
+        Object.defineProperty(group, key, {
+          get: () => {
+            if (!edited) {
+              edited = true;
+              edit(file);
+            }
+            if (group.removed) throw new Error(`in get_${key}: The node does not exist`);
+            return value;
+          },
+        });
+      }
+      return { file, group };
+    };
+    const SCANS = READS.filter(([tool]) => /^(scan|search)_/.test(tool));
+
+    it.each(SCANS)('%s keeps what was in an ungrouped one', async (_, create, params, __, all) => {
+      const { file } = editedAtGroup(f => f.ungroup());
+      expect(idsIn(await create(file.figmaCtx)(params))).toEqual(all);
+    });
+
+    it('get_reactions keeps what was in an ungrouped one, once', async () => {
+      const { file } = editedAtGroup(f => f.ungroup());
+      const result = await createGetReactionsHandler(file.figmaCtx)({});
+      expect(result).toEqual({ nodes: [expect.objectContaining({ nodeId: '2:3' })] });
+    });
+
+    it('get_reactions still answers when it happens every time', async () => {
+      const { file, group } = editedAtGroup(() => undefined);
+      const wired = file.page.children![0]!.children![0]!;
+      Object.assign(wired, { reactions: [{ trigger: null, actions: [] }] });
+      group.removed = true;
+      const result = await createGetReactionsHandler(file.figmaCtx)({});
+      expect(result).toEqual({ nodes: [expect.objectContaining({ nodeId: wired.id })] });
+    });
+
+    it.each(SCANS)('%s still answers when it happens every time', async (_, create, params) => {
+      // Listed by its parent, but gone each time it is reached.
+      const { file, group } = editedAtGroup(() => undefined);
+      group.removed = true;
+      const found = idsIn(await create(file.figmaCtx)(params));
+      expect(found).toEqual(expect.arrayContaining(['2:1', '2:4']));
+      expect(found).not.toContain('2:2');
+    });
   });
 
   it('gives up with what to do when it happens on every attempt', async () => {
