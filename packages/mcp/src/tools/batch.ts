@@ -19,9 +19,10 @@ export const batchTool: ToolSpec = {
     'style, variable, component, structure and create writes (e.g. set_fills, set_text, ' +
     'set_auto_layout, reparent_nodes, create_frame). Ops that delete something (delete_*, ' +
     'ungroup_nodes, detach_instance, remove_animation_style, remove_manual_keyframe_track) are ' +
-    'refused, since what they delete cannot come back under its id. So are the writes that convert existing nodes (create_component ' +
-    'with fromNodeId, boolean_nodes, flatten_nodes, create_text_path) and library imports ' +
-    '(import_variable, import_style): run those outside the batch and pass it the id they return. ' +
+    'refused, since what they delete cannot come back under its id. So are the writes that convert ' +
+    'existing nodes (create_component with fromNodeId, boolean_nodes, flatten_nodes, ' +
+    'create_text_path) and library imports (import_variable, import_style): run those outside the ' +
+    'batch and pass it the id they return. ' +
     'An op can use what an earlier op in the same batch created: ' +
     'in an id argument, "$N" is op N\'s id (0-based) — so a whole tree (frame → row → text, a ' +
     'collection → variable → binding) goes in one batch and one undo step. "$N" reads the id the ' +
