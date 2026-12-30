@@ -1,5 +1,55 @@
 # Changelog
 
+## v0.9.0
+
+[compare changes](https://github.com/awdr74100/figwright/compare/v0.8.1...v0.9.0)
+
+### 🚀 Enhancements
+
+- **design:** Read the prototype reactions of a whole subtree in one call ([#431](https://github.com/awdr74100/figwright/pull/431))
+- **tools:** Let a batch op refer to a layer inside a node it cloned ([#440](https://github.com/awdr74100/figwright/pull/440))
+- **tools:** Change many texts in one batch several times faster ([#447](https://github.com/awdr74100/figwright/pull/447))
+
+### 🩹 Fixes
+
+- **tools:** Scope use_file claims per Antigravity conversation ([#411](https://github.com/awdr74100/figwright/pull/411))
+- **tools:** Say which side of an auto-layout create_frame hugs ([#414](https://github.com/awdr74100/figwright/pull/414))
+- **design:** Read an auto-layout frame's own sizing, and report and roll back the grid tracks HUG rewrites ([#415](https://github.com/awdr74100/figwright/pull/415))
+- **design:** Never delete the node create_component converts, nor leave a refused clone behind ([#416](https://github.com/awdr74100/figwright/pull/416))
+- **design:** Put back what a multi-node write did before Figma refused a later node ([#417](https://github.com/awdr74100/figwright/pull/417))
+- **design:** Leave nothing behind when a multi-field write is refused part-way ([#418](https://github.com/awdr74100/figwright/pull/418))
+- **design:** Check every nested variable id before looking it up ([#419](https://github.com/awdr74100/figwright/pull/419))
+- **design:** Put bound values and paragraph styling back exactly on rollback ([#420](https://github.com/awdr74100/figwright/pull/420))
+- **design:** Give a hugging frame back the size its layout cannot re-derive on rollback ([#421](https://github.com/awdr74100/figwright/pull/421))
+- **design:** Take a solid paint that binds its colour without naming one ([#430](https://github.com/awdr74100/figwright/pull/430))
+- **tools:** Keep a claimed file marked bound in list_files after its panel is reopened ([#439](https://github.com/awdr74100/figwright/pull/439))
+- **design:** Name the page a write used when the call did not choose one ([#433](https://github.com/awdr74100/figwright/pull/433))
+- **relay:** Say that a timed-out write is still running, and apply a resent one once ([#429](https://github.com/awdr74100/figwright/pull/429))
+- **design:** Place a clone right after the original, as clone_node says ([#438](https://github.com/awdr74100/figwright/pull/438))
+- **design:** Read again when layers are deleted during a long read ([#443](https://github.com/awdr74100/figwright/pull/443))
+- **design:** Keep the layers of a group ungrouped during a scan ([#444](https://github.com/awdr74100/figwright/pull/444))
+- **relay:** Warn that a 0.8 plugin is older than the server ([#445](https://github.com/awdr74100/figwright/pull/445))
+- **tools:** Say that a batch refused before its first op applied nothing ([#446](https://github.com/awdr74100/figwright/pull/446))
+
+### 📖 Documentation
+
+- **repo:** Add a Ko-fi support link ([#424](https://github.com/awdr74100/figwright/pull/424))
+- **tools:** Name every write a batch refuses, and what to do instead ([#441](https://github.com/awdr74100/figwright/pull/441))
+
+### 🏡 Chore
+
+- **repo:** Move the dev and CI Node to 26.15.1 ([#442](https://github.com/awdr74100/figwright/pull/442))
+
+### 🤖 CI
+
+- **repo:** Run the semantic PR check on pull_request ([#412](https://github.com/awdr74100/figwright/pull/412))
+
+### ❤️ Contributors
+
+- Roya ([@awdr74100](https://github.com/awdr74100))
+- Marco Carvalho ([@marco-carvalho](https://github.com/marco-carvalho))
+- Hangox <liang.hanguang93@gmail.com>
+
 ## v0.8.1
 
 [compare changes](https://github.com/awdr74100/figwright/compare/v0.8.0...v0.8.1)
