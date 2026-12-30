@@ -3,7 +3,13 @@
  * a bridge message the sandbox can execute, and resolves once the matching reply comes back.
  */
 
-import { ErrorCode, getToolBudget, newId } from '@figwright/shared';
+import {
+  ErrorCode,
+  getToolBudget,
+  isWriteCall,
+  newId,
+  TIMED_OUT_WRITE_NOTE,
+} from '@figwright/shared';
 
 import {
   createToolCall,
@@ -86,6 +92,8 @@ export const createToolBridge = (opts: ToolBridgeOptions = {}): ToolBridge => {
                 'The import may still complete after this timeout.',
             ),
           );
+        } else if (isWriteCall(params)) {
+          reject(new PluginToolFailure(ErrorCode.Timeout, `${message}. ${TIMED_OUT_WRITE_NOTE}`));
         } else {
           reject(new Error(message));
         }

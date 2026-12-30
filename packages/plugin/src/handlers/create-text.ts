@@ -47,7 +47,7 @@ export const createCreateTextHandler =
     if (typeof p.x === 'number') text.x = p.x;
     if (typeof p.y === 'number') text.y = p.y;
 
-    await placeNode(figmaCtx, text, p.parentId, 'create_text');
+    const placed = await placeNode(figmaCtx, text, p.parentId, 'create_text');
     // Typography (fontSize included), box size, fill and sizing go through the set_* handlers once
     // placed.
     const adjusted = await applyInitialProps(
@@ -64,6 +64,7 @@ export const createCreateTextHandler =
       type: text.type,
       width: text.width,
       height: text.height,
+      ...placed,
       ...(adjusted !== undefined && { adjusted }),
     };
     return result;

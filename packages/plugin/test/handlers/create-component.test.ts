@@ -26,7 +26,7 @@ const fakeFigma = (opts: {
   fromComponent?: ReturnType<typeof makeComponent>;
   createComponentFromNode?: ReturnType<typeof vi.fn>;
   lookup?: Record<string, unknown>;
-  page?: { appendChild: (n: unknown) => void };
+  page?: { id?: string; name?: string; appendChild: (n: unknown) => void };
 }): typeof figma =>
   ({
     createComponent: () => opts.component ?? makeComponent(),
@@ -41,7 +41,7 @@ describe('create_component handler', () => {
     const node = makeComponent();
     const appendChild = vi.fn<(n: unknown) => void>();
     const handler = createCreateComponentHandler(
-      fakeFigma({ component: node, page: { appendChild } }),
+      fakeFigma({ component: node, page: { id: '0:1', name: 'Page 1', appendChild } }),
     );
     const result = (await handler({
       name: 'Button',
@@ -54,7 +54,13 @@ describe('create_component handler', () => {
     expect(node.name).toBe('Button');
     expect([node.width, node.height, node.x, node.y]).toEqual([120, 40, 10, 5]);
     expect(appendChild).toHaveBeenCalledWith(node);
-    expect(result).toEqual({ ok: true, nodeId: '2:1', name: 'Button', type: 'COMPONENT' });
+    expect(result).toEqual({
+      ok: true,
+      nodeId: '2:1',
+      name: 'Button',
+      type: 'COMPONENT',
+      page: { id: '0:1', name: 'Page 1' },
+    });
   });
 
   it('componentizes an existing node via fromNodeId and leaves it in place (no reparent)', async () => {
@@ -63,7 +69,11 @@ describe('create_component handler', () => {
     const createComponentFromNode = vi.fn<(n: unknown) => unknown>(() => made);
     const appendChild = vi.fn<(n: unknown) => void>();
     const handler = createCreateComponentHandler(
-      fakeFigma({ createComponentFromNode, lookup: { 'SRC:1': source }, page: { appendChild } }),
+      fakeFigma({
+        createComponentFromNode,
+        lookup: { 'SRC:1': source },
+        page: { id: '0:1', name: 'Page 1', appendChild },
+      }),
     );
 
     const result = (await handler({ fromNodeId: 'SRC:1', name: 'Logo' })) as CreateResult;

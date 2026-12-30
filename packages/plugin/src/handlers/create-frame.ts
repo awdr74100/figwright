@@ -25,7 +25,7 @@ export const createCreateFrameHandler =
     if (typeof p.x === 'number') frame.x = p.x;
     if (typeof p.y === 'number') frame.y = p.y;
 
-    await placeNode(figmaCtx, frame, p.parentId, 'create_frame');
+    const placed = await placeNode(figmaCtx, frame, p.parentId, 'create_frame');
     // Turning auto layout on makes Figma hug the primary axis, which would silently discard a
     // width / height passed in this same call. A side passed therefore means FIXED on its axis
     // unless the caller sized that axis otherwise; a side left out is Figma's to size.
@@ -42,6 +42,7 @@ export const createCreateFrameHandler =
       nodeId: frame.id,
       name: frame.name,
       type: frame.type,
+      ...placed,
       ...(adjusted !== undefined && { adjusted }),
     };
     return result;

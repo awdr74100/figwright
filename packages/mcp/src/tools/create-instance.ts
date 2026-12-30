@@ -9,11 +9,14 @@ export const createInstanceTool: ToolSpec = {
   description:
     'Instantiate a component. Provide componentId (a local COMPONENT node) or componentKey (a ' +
     'published component imported via the API). Optionally name / position / parent the instance. ' +
-    'Returns { ok, nodeId, name, type } for the new instance.',
+    'Returns { ok, nodeId, name, type, page? } for the new instance.',
   inputSchema: z.object({
     componentId: z.string().optional().describe('Local component node id to instantiate'),
     componentKey: z.string().optional().describe('Published component key to instantiate'),
-    parentId: z.string().optional().describe('Container node id; omit for current page'),
+    parentId: z
+      .string()
+      .optional()
+      .describe('Container node id; omit for current page (named in the result)'),
     name: z.string().optional().describe('Optional name for the new instance'),
     x: z.number().optional(),
     y: z.number().optional(),

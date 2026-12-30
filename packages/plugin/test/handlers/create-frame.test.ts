@@ -47,7 +47,7 @@ const fakeFigma = (
 describe('create_frame handler', () => {
   it('creates a sized/named frame on the current page by default', async () => {
     const frame = makeFrame();
-    const currentPage = { appendChild: vi.fn<(n: unknown) => void>() };
+    const currentPage = { id: '0:1', name: 'Page 1', appendChild: vi.fn<(n: unknown) => void>() };
     const handler = createCreateFrameHandler(fakeFigma(frame, currentPage));
     const result = (await handler({
       name: 'Card',
@@ -61,7 +61,13 @@ describe('create_frame handler', () => {
     expect([frame.width, frame.height]).toEqual([200, 120]);
     expect([frame.x, frame.y]).toEqual([10, 20]);
     expect(currentPage.appendChild).toHaveBeenCalledWith(frame);
-    expect(result).toEqual({ ok: true, nodeId: '2:1', name: 'Card', type: 'FRAME' });
+    expect(result).toEqual({
+      ok: true,
+      nodeId: '2:1',
+      name: 'Card',
+      type: 'FRAME',
+      page: { id: '0:1', name: 'Page 1' },
+    });
   });
 
   it('appends into a given parent', async () => {

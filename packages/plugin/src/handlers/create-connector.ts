@@ -2,7 +2,7 @@ import type { CreateResult, SerializedPaint } from '@figwright/shared';
 
 import type { SandboxToolHandler } from '../dispatcher.js';
 import { toFigmaPaintsBound } from './bindings.js';
-import { placeNode } from './place.js';
+import { pageRefOf, placeNode } from './place.js';
 import { CAPTION_FONT } from './text-sublayer.js';
 
 const TOOL = 'create_connector';
@@ -133,12 +133,15 @@ export const createCreateConnectorHandler =
     // or diffing the section left it out. A parent that is named is honoured, and placeNode removes
     // the connector if that parent refuses it.
     if (p.parentId !== undefined) await placeNode(figmaCtx, connector, p.parentId, TOOL);
+    // Like the other creates, a page the caller did not name is named back to it.
+    const home = p.parentId === undefined ? connector.parent : null;
 
     const result: CreateResult = {
       ok: true,
       nodeId: connector.id,
       name: connector.name,
       type: connector.type,
+      ...(home?.type === 'PAGE' && { page: pageRefOf(home) }),
     };
     return result;
   };

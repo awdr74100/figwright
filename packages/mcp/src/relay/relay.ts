@@ -24,6 +24,8 @@ import {
   PROTOCOL_VERSION,
   SystemMethod,
   versionLabel,
+  isWriteCall,
+  TIMED_OUT_WRITE_NOTE,
 } from '@figwright/shared';
 import { WebSocketServer, type WebSocket } from 'ws';
 
@@ -207,9 +209,13 @@ export class Relay {
             pending !== undefined && !pending.dispatched
               ? userAgentRefusalNotice(this.refused.snapshot())
               : null;
+          // The plugin's own timer normally fires first and says this. It cannot when the plugin's
+          // reply never comes back, and the write it took may be running all the same.
+          const stillRunning = pending?.dispatched === true && isWriteCall(params);
           reject(
             new Error(
-              `plugin request timeout (method=${method})${notice === null ? '' : ` — ${notice}`}`,
+              `plugin request timeout (method=${method})${notice === null ? '' : ` — ${notice}`}` +
+                (stillRunning ? `. ${TIMED_OUT_WRITE_NOTE}` : ''),
             ),
           );
         }, timeoutMs);

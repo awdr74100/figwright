@@ -140,7 +140,9 @@ a literal passed for that same field in the same call, so send one or the other,
    you already built or imported — a laid-out frame, or the vectors from an `import_svg` logo/icon —
    pass **`fromNodeId`** to convert that node into a component in place (keeps its parent/position
    unless `parentId` is given), then `create_instance` it to reuse it. That's the SVG-to-reusable-icon
-   path: `import_svg` → `create_component fromNodeId` → `create_instance`.
+   path: `import_svg` → `create_component fromNodeId` → `create_instance`. A `batch` refuses
+   `fromNodeId`: convert outside it and use the returned `nodeId`, or build a new component inside it by
+   creating it empty and naming it as `"$N"`.
 2. **Name each variant member with `Prop=Value` syntax _before_ combining** — `Size=Small`,
    `Size=Large`. The set derives its variant properties from these names.
 3. **`combine_as_variants`** (`nodeIds`: ≥2 COMPONENTs, optional `name`) → a `COMPONENT_SET`. Read it
