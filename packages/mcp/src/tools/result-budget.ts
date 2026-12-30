@@ -1,7 +1,6 @@
 import {
   CLIENT_MESSAGE_LIMIT_BYTES,
   NODE_LIST_BUDGET_BYTES,
-  type SearchNodesResult,
   TOOL_RESULT_LIMIT_BYTES,
 } from '@figwright/shared';
 import type { CallToolResult } from '@modelcontextprotocol/server';
@@ -20,6 +19,13 @@ const megabytes = (bytes: number): string => (bytes / 1024 / 1024).toFixed(1);
 /** Bytes `text` occupies as a JSON string inside the JSON-RPC line: escaped, then UTF-8. */
 const wireBytes = (text: string): number => Buffer.byteLength(JSON.stringify(text), 'utf8') - 2;
 
+/** A document-order list, whole or cut: see NodeListResultSchema. */
+export interface NodeList<T> {
+  note?: string | undefined;
+  matchCount?: number | undefined;
+  nodes: T[];
+}
+
 /**
  * Trim a node-list result to what one tool result can carry. A list that fits is returned as is.
  * Otherwise the leading nodes that fit are kept, `matchCount` says how many matched in all, and a
@@ -31,11 +37,11 @@ const wireBytes = (text: string): number => Buffer.byteLength(JSON.stringify(tex
  *
  * `narrowWith` names the arguments that shrink this tool's result, for the note.
  */
-export const fitNodeList = (
-  result: SearchNodesResult,
+export const fitNodeList = <T>(
+  result: NodeList<T>,
   narrowWith: string,
   budgetBytes = NODE_LIST_BUDGET_BYTES,
-): SearchNodesResult => {
+): NodeList<T> => {
   const total = result.matchCount ?? result.nodes.length;
   const sizes = result.nodes.map(node => wireBytes(JSON.stringify(node)));
   const noteFor = (kept: number): string =>

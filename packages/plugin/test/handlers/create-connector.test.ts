@@ -212,6 +212,21 @@ describe('create_connector', () => {
     expect((f.connector as { parent: unknown }).parent).toBe(section);
   });
 
+  it('names the page when the connector went on one, and only then', async () => {
+    const page = { id: '0:1', name: 'Page 1', type: 'PAGE' };
+    const on = async (parent: unknown, params: object) => {
+      const f = makeFigJam({
+        nodes: { ...NODES, '7:7': { id: '7:7', appendChild: vi.fn<(n: unknown) => void>() } },
+      });
+      Object.defineProperty(f.connector, 'parent', { get: () => parent });
+      return createCreateConnectorHandler(f.figmaCtx)(params);
+    };
+    expect(await on(page, FLOAT)).toMatchObject({ page: { id: '0:1', name: 'Page 1' } });
+    // In a section its two ends share, and under a parent the caller named, there is no page to tell.
+    expect(await on({ id: '7:7', type: 'SECTION' }, FLOAT)).not.toHaveProperty('page');
+    expect(await on(page, { ...FLOAT, parentId: '7:7' })).not.toHaveProperty('page');
+  });
+
   it('goes into the parent it is given, and removes itself if that parent refuses it', async () => {
     const parent = { id: '1:1', type: 'SECTION', appendChild: vi.fn<(n: unknown) => void>() };
     const f = makeFigJam({ nodes: { '1:1': parent } });

@@ -66,6 +66,21 @@ describe('collectMatches', () => {
     expect(reads()).toBe(1);
   });
 
+  it('leaves out a node deleted while it walks, and passes any other failure on', async () => {
+    const reads = (removed: boolean) =>
+      ({
+        id: 'x',
+        removed,
+        get type(): string {
+          throw new Error('The node with id "x" does not exist');
+        },
+      }) as unknown as SceneNode;
+    const isText = (n: SceneNode): boolean => n.type === 'TEXT';
+    const found = await collectMatches([node('a', 'TEXT'), reads(true), node('b', 'TEXT')], isText);
+    expect(found.map(n => n.id)).toEqual(['a', 'b']);
+    await expect(collectMatches([reads(false)], isText)).rejects.toThrow('does not exist');
+  });
+
   it('hands the thread back to Figma during a long walk', async () => {
     const wide = [
       node(

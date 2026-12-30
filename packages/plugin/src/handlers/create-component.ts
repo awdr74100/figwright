@@ -104,8 +104,9 @@ export const createCreateComponentHandler =
     // the source node was), and never remove it: it is the user's node, converted for good. A move
     // Figma still refuses past the checks above leaves it where it stood, and says so.
     let adjusted: string | undefined;
+    let placed: Pick<CreateComponentResult, 'page'> = {};
     if (!alreadyPlaced) {
-      await placeNode(figmaCtx, component, p.parentId, 'create_component');
+      placed = await placeNode(figmaCtx, component, p.parentId, 'create_component');
     } else if (destination !== undefined) {
       try {
         destination.appendChild(component);
@@ -122,6 +123,7 @@ export const createCreateComponentHandler =
       nodeId: component.id,
       name: component.name,
       type: component.type,
+      ...placed,
       ...(adjusted !== undefined && { adjusted }),
     };
     return result;

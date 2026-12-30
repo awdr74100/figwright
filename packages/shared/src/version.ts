@@ -187,15 +187,28 @@ export const requiredPluginVersion = (serverVersion: string): string => {
 export const BATCH_REFS_VERSION = '0.8.0';
 
 /**
+ * The first release that handles a reference to a layer inside a clone (`"$0[1:2]"`). Older plugins
+ * misread it the same way, so a batch with one is not sent to them either. Unlike
+ * `BATCH_REFS_VERSION` it may be above `MIN_PLUGIN_VERSION`: every other call still works on those
+ * plugins, and the refusal itself says to update.
+ */
+export const BATCH_LAYER_REFS_VERSION = '0.9.0';
+
+/**
  * Does a build reporting `version` handle batch references — a plugin that resolves them, or a
  * leader that will not send them to a plugin that cannot? Capped at this server's own version for
  * the reason `requiredPluginVersion` gives: until the release carrying references is cut, the dev
  * server and the dev plugin built beside it both report the previous version, and they are in
- * lockstep. An unreadable version is refused, like everywhere else here.
+ * lockstep. An unreadable version is refused, like everywhere else here. `since` is the release the
+ * batch's references need (batchRefsVersion).
  */
-export const handlesBatchRefs = (version: string, serverVersion: string): boolean => {
-  const order = compareVersions(BATCH_REFS_VERSION, serverVersion);
-  const required = order === null || order <= 0 ? BATCH_REFS_VERSION : serverVersion;
+export const handlesBatchRefs = (
+  version: string,
+  serverVersion: string,
+  since: string = BATCH_REFS_VERSION,
+): boolean => {
+  const order = compareVersions(since, serverVersion);
+  const required = order === null || order <= 0 ? since : serverVersion;
   const found = compareVersions(version, required);
   return found !== null && found >= 0;
 };

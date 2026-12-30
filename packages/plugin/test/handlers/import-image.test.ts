@@ -19,7 +19,7 @@ interface FakeRect {
 const makeFigma = (): {
   figma: typeof figma;
   rect: FakeRect;
-  page: { appendChild: ReturnType<typeof vi.fn> };
+  page: { id: string; name: string; appendChild: ReturnType<typeof vi.fn> };
 } => {
   const rect: FakeRect = {
     id: 'R:1',
@@ -35,7 +35,7 @@ const makeFigma = (): {
       this.height = h;
     },
   };
-  const page = { appendChild: vi.fn<(n: unknown) => void>() };
+  const page = { id: '0:1', name: 'Page 1', appendChild: vi.fn<(n: unknown) => void>() };
   const figmaCtx = {
     base64Decode: (s: string) => new Uint8Array([s.length]),
     createImage: () => ({
@@ -64,7 +64,13 @@ describe('import_image handler', () => {
     expect(rect.height).toBe(100);
     expect(rect.fills).toEqual([{ type: 'IMAGE', scaleMode: 'FILL', imageHash: 'HASH123' }]);
     expect(page.appendChild).toHaveBeenCalledWith(rect);
-    expect(result).toEqual({ ok: true, nodeId: 'R:1', name: 'Hero', type: 'RECTANGLE' });
+    expect(result).toEqual({
+      ok: true,
+      nodeId: 'R:1',
+      name: 'Hero',
+      type: 'RECTANGLE',
+      page: { id: '0:1', name: 'Page 1' },
+    });
   });
 
   it('fetches from url and honors width/height/scaleMode overrides', async () => {

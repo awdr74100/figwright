@@ -16,7 +16,12 @@ import {
   type InstanceGuard,
   restoreOverrideGuard,
 } from './batch-overrides.js';
-import { opNeedsEarlierResults, resolveOpRefs } from './batch-refs.js';
+import {
+  copiedLayersWanted,
+  mapCopiedLayers,
+  opNeedsEarlierResults,
+  resolveOpRefs,
+} from './batch-refs.js';
 import {
   type BindingSnapshot,
   captureBindings,
@@ -1576,7 +1581,7 @@ const createComponentInverse: BatchInverse = {
   async capture(figmaCtx, params) {
     if (typeof paramsOf(params).fromNodeId === 'string') {
       throw new Error(
-        'batch/create_component: fromNodeId is not batchable — componentizing a node consumes it and has no faithful inverse',
+        'batch/create_component: fromNodeId is not batchable — componentizing a node consumes it and has no faithful inverse; convert it outside the batch and use its returned nodeId, or create the component empty and build into it',
       );
     }
     return componentCreateInverse.capture(figmaCtx, params);
@@ -2808,13 +2813,21 @@ export const createBatchHandler =
     // Phase 2 — apply in order; roll back already-applied ops on the first failure.
     const results: unknown[] = [];
     const tools = ops.map(op => op.tool);
+    const layersWanted = copiedLayersWanted(ops);
+    const copies: (ReadonlyMap<string, string> | undefined)[] = [];
     /* eslint-disable no-await-in-loop -- apply order is significant and rollback needs partial results */
     for (let i = 0; i < ops.length; i += 1) {
       let op = ops[i]!;
       try {
+        // Here rather than right after the clone, so a failure to read it still rolls the clone back.
+        const layers = layersWanted.get(i - 1);
+        if (layers !== undefined) {
+          const { nodeId } = ops[i - 1]!.params as { nodeId: string };
+          copies[i - 1] = await mapCopiedLayers(figmaCtx, layers, nodeId, i - 1, results, copies);
+        }
         if (op.deferred) {
           // Undo is handed the arguments the op actually ran with, never the references.
-          op = { ...op, params: await resolveOpRefs(figmaCtx, op, i, results, tools) };
+          op = { ...op, params: await resolveOpRefs(figmaCtx, op, i, results, tools, copies) };
           ops[i] = op;
         }
         if (firstDeferred !== -1 && i >= firstDeferred)

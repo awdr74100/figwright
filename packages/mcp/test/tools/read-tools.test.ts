@@ -138,7 +138,7 @@ describe('M1 read tools — definitions', () => {
     }
   });
 
-  it('get_annotations declares optional nodeId, get_reactions requires nodeId', () => {
+  it('get_annotations declares optional nodeId, get_reactions optional nodeId or root', () => {
     expect(getAnnotationsToolDefinition.name).toBe(GET_ANNOTATIONS_TOOL_NAME);
     expect(getAnnotationsToolDefinition.inputSchema).toMatchObject({
       type: 'object',
@@ -149,9 +149,9 @@ describe('M1 read tools — definitions', () => {
     expect(getReactionsToolDefinition.name).toBe(GET_REACTIONS_TOOL_NAME);
     expect(getReactionsToolDefinition.inputSchema).toMatchObject({
       type: 'object',
-      required: ['nodeId'],
-      properties: { nodeId: { type: 'string' } },
+      properties: { nodeId: { type: 'string' }, root: { type: 'string' } },
     });
+    expect(getReactionsToolDefinition.inputSchema.required).toBeUndefined();
   });
 
   it('list_files declares empty input', () => {

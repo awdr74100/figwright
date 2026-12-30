@@ -10,9 +10,12 @@ export const createSectionTool: ToolSpec = {
     'Create a section: a canvas-level container for grouping and labelling regions of a page (e.g. ' +
     'flows or screen sets). Sections sit on a page or nest inside another section, but not inside a ' +
     'frame; for a UI container or auto-layout use create_frame instead. Returns ' +
-    '{ ok, nodeId, name, type }.',
+    '{ ok, nodeId, name, type, page? }.',
   inputSchema: z.object({
-    parentId: z.string().optional().describe('Parent page or section id (default: current page)'),
+    parentId: z
+      .string()
+      .optional()
+      .describe('Parent page or section id (default: current page, named in the result)'),
     name: z.string().optional().describe('Section name'),
     x: z.number().optional().describe('X position in the parent'),
     y: z.number().optional().describe('Y position in the parent'),

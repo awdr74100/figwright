@@ -28,6 +28,32 @@ describe('createIdempotencyCache', () => {
     expect(fn).toHaveBeenCalledTimes(2);
   });
 
+  // Measured: a call sent again while its batch was still running applied the whole batch twice.
+  it('joins a run still in progress instead of starting another', async () => {
+    const cache = createIdempotencyCache();
+    let finish!: (value: string) => void;
+    const fn = vi.fn<() => Promise<string>>(() => new Promise(resolve => (finish = resolve)));
+    const first = cache.run('r', fn);
+    const again = cache.run('r', fn);
+    await Promise.resolve();
+    finish('done');
+    expect(await Promise.all([first, again])).toEqual(['done', 'done']);
+    expect(await cache.run('r', fn)).toBe('done');
+    expect(fn).toHaveBeenCalledTimes(1);
+  });
+
+  it('gives a joined run’s failure to both callers, and tries again after it', async () => {
+    const cache = createIdempotencyCache();
+    const fn = vi
+      .fn<() => Promise<string>>()
+      .mockRejectedValueOnce(new Error('refused'))
+      .mockResolvedValue('ok');
+    const both = await Promise.allSettled([cache.run('r', fn), cache.run('r', fn)]);
+    expect(both.map(r => r.status)).toEqual(['rejected', 'rejected']);
+    expect(await cache.run('r', fn)).toBe('ok');
+    expect(fn).toHaveBeenCalledTimes(2);
+  });
+
   it('re-runs after the TTL expires and prunes stale entries', async () => {
     let clock = 1000;
     const cache = createIdempotencyCache(100, () => clock);

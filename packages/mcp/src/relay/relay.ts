@@ -2,8 +2,8 @@ import type { Server as HttpServer } from 'node:http';
 
 import {
   ActivityParamsSchema,
-  batchHasRefs,
   batchRefsRefusal,
+  batchRefsVersion,
   checkPluginCompatibility,
   createError,
   createRequest,
@@ -24,6 +24,8 @@ import {
   PROTOCOL_VERSION,
   SystemMethod,
   versionLabel,
+  isWriteCall,
+  TIMED_OUT_WRITE_NOTE,
 } from '@figwright/shared';
 import { WebSocketServer, type WebSocket } from 'ws';
 
@@ -207,9 +209,13 @@ export class Relay {
             pending !== undefined && !pending.dispatched
               ? userAgentRefusalNotice(this.refused.snapshot())
               : null;
+          // The plugin's own timer normally fires first and says this. It cannot when the plugin's
+          // reply never comes back, and the write it took may be running all the same.
+          const stillRunning = pending?.dispatched === true && isWriteCall(params);
           reject(
             new Error(
-              `plugin request timeout (method=${method})${notice === null ? '' : ` — ${notice}`}`,
+              `plugin request timeout (method=${method})${notice === null ? '' : ` — ${notice}`}` +
+                (stillRunning ? `. ${TIMED_OUT_WRITE_NOTE}` : ''),
             ),
           );
         }, timeoutMs);
@@ -417,10 +423,10 @@ export class Relay {
     // that node left out — measured. The skew notice would only say the result is unverified after
     // the file was changed, so this one argument shape is not sent to it at all. Decided here, where
     // the session that would receive it is known — pinned, routed or flushed from the queue alike.
+    const since = entry.method === 'batch' ? batchRefsVersion(entry.params) : null;
     if (
-      entry.method === 'batch' &&
-      !handlesBatchRefs(session.clientVersion, this.opts.serverVersion) &&
-      batchHasRefs(entry.params)
+      since !== null &&
+      !handlesBatchRefs(session.clientVersion, this.opts.serverVersion, since)
     ) {
       clearTimeout(entry.timer);
       this.pending.delete(id);

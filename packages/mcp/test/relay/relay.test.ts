@@ -491,6 +491,35 @@ describe('Relay hello loop', () => {
     ws.close();
   });
 
+  it('says a write a plugin took may still be running, and only then', async () => {
+    const b = await startRelay();
+    // Never sent to a plugin: nothing is running anywhere.
+    await expect(b.relay.sendRequest('batch', { requestId: 'r0' }, 40)).rejects.toMatchObject({
+      message: 'plugin request timeout (method=batch)',
+    });
+
+    const ws = await connect(b.port);
+    ws.send(
+      encodeEnvelope(
+        createRequest({
+          id: 'h1',
+          sessionId: newId(),
+          method: SystemMethod.Hello,
+          params: helloParams(),
+        }),
+      ),
+    );
+    await nextMessage(ws);
+    // The plugin receives both and answers neither.
+    await expect(b.relay.sendRequest('batch', { requestId: 'r1' }, 40)).rejects.toThrow(
+      /^plugin request timeout \(method=batch\)\. The write was not cancelled/,
+    );
+    await expect(b.relay.sendRequest('get_pages', {}, 40)).rejects.toMatchObject({
+      message: 'plugin request timeout (method=get_pages)',
+    });
+    ws.close();
+  });
+
   it('says nothing about skew for a current plugin', async () => {
     // The warning only means anything if it stays quiet when there is nothing to warn about.
     const b = await startRelay();
@@ -1405,6 +1434,27 @@ describe('Relay — batch references and plugins that predate them', () => {
     expect(served).toBe(old.sessionId);
     expect(b.relay.skewNotice(served)).toMatch(/older than this server/i);
     expect(b.relay.pendingCount()).toBe(0);
+  });
+
+  it('sends a reference to a layer inside a clone only to a plugin that has them', async () => {
+    const b = await startRelay();
+    const layer = {
+      ops: [
+        { tool: 'clone_node', params: { nodeId: '1:1' } },
+        { tool: 'group_nodes', params: { nodeIds: ['$0[1:2]', '1:3'] } },
+      ],
+    };
+    const old = await plugin(b.port, '0.8.1');
+    await expect(b.relay.sendRequest('batch', layer, 5000, old.sessionId)).rejects.toThrow(
+      /the Figwright plugin in this file \(v0\.8\.1\) cannot resolve them/,
+    );
+    // That plugin does resolve the references it knows.
+    await b.relay.sendRequest('batch', WITH_REFS, 5000, old.sessionId);
+    expect(old.received).toEqual(['batch']);
+
+    const current = await plugin(b.port, '1.0.0');
+    await b.relay.sendRequest('batch', layer, 5000, current.sessionId);
+    expect(current.received).toEqual(['batch']);
   });
 
   it('still sends that plugin a batch without references, as it always did', async () => {
