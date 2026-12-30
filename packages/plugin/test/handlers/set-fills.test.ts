@@ -48,6 +48,34 @@ describe('set_fills handler', () => {
     ]);
   });
 
+  it('takes a SOLID paint that binds its colour and names none', async () => {
+    const node = { id: '1:1', fills: [] as unknown };
+    const handler = createSetFillsHandler(
+      fakeFigma({ '1:1': node }, { 'VariableID:1:8': { id: 'VariableID:1:8' } }),
+    );
+    await handler({
+      nodeId: '1:1',
+      fills: [{ type: 'SOLID', boundVariables: { color: 'VariableID:1:8' } }],
+    });
+
+    expect(node.fills).toEqual([
+      {
+        type: 'SOLID',
+        color: { r: 0, g: 0, b: 0 },
+        boundVariables: { color: { type: 'VARIABLE_ALIAS', id: 'VariableID:1:8' } },
+      },
+    ]);
+  });
+
+  it('says what is missing when a SOLID paint has neither a colour nor a binding', async () => {
+    const node = { id: '1:1', fills: 'untouched' as unknown };
+    const handler = createSetFillsHandler(fakeFigma({ '1:1': node }));
+    await expect(handler({ nodeId: '1:1', fills: [{ type: 'SOLID' }] })).rejects.toThrow(
+      'SOLID: color is required unless boundVariables.color binds a variable',
+    );
+    expect(node.fills).toBe('untouched');
+  });
+
   it('applies SOLID fills to a node and returns ok + nodeId', async () => {
     const node = { id: '1:1', fills: [] as unknown };
     const handler = createSetFillsHandler(fakeFigma({ '1:1': node }));
