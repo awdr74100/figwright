@@ -7,7 +7,7 @@ const makeInstance = () => ({ id: 'I:1', name: 'Inst', type: 'INSTANCE', x: 0, y
 
 const fakeFigma = (over: Partial<Record<string, unknown>> = {}): typeof figma =>
   ({
-    currentPage: { appendChild: vi.fn<(n: unknown) => void>() },
+    currentPage: { id: '0:1', name: 'Page 1', appendChild: vi.fn<(n: unknown) => void>() },
     getNodeByIdAsync: async (id: string) =>
       id === 'C:1'
         ? { id: 'C:1', type: 'COMPONENT', createInstance: () => makeInstance() }
@@ -19,7 +19,7 @@ const fakeFigma = (over: Partial<Record<string, unknown>> = {}): typeof figma =>
 describe('create_instance handler', () => {
   it('instantiates a local component and places it', async () => {
     const appendChild = vi.fn<(n: unknown) => void>();
-    const figmaCtx = fakeFigma({ currentPage: { appendChild } });
+    const figmaCtx = fakeFigma({ currentPage: { id: '0:1', name: 'Page 1', appendChild } });
     const result = (await createCreateInstanceHandler(figmaCtx)({
       componentId: 'C:1',
       name: 'Card',
@@ -27,7 +27,13 @@ describe('create_instance handler', () => {
       y: 20,
     })) as CreateResult;
 
-    expect(result).toEqual({ ok: true, nodeId: 'I:1', name: 'Card', type: 'INSTANCE' });
+    expect(result).toEqual({
+      ok: true,
+      nodeId: 'I:1',
+      name: 'Card',
+      type: 'INSTANCE',
+      page: { id: '0:1', name: 'Page 1' },
+    });
     expect(appendChild).toHaveBeenCalled();
   });
 

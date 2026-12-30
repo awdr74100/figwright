@@ -81,8 +81,14 @@ export const createImportSvgHandler =
     if (typeof p.x === 'number') node.x = p.x;
     if (typeof p.y === 'number') node.y = p.y;
 
-    await placeNode(figmaCtx, node, p.parentId, 'import_svg');
+    const placed = await placeNode(figmaCtx, node, p.parentId, 'import_svg');
 
-    const result: CreateResult = { ok: true, nodeId: node.id, name: node.name, type: node.type };
+    const result: CreateResult = {
+      ok: true,
+      nodeId: node.id,
+      name: node.name,
+      type: node.type,
+      ...placed,
+    };
     return result;
   };

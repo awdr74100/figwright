@@ -25,13 +25,14 @@ export const createCreateSectionHandler =
     if (typeof p.x === 'number') section.x = p.x;
     if (typeof p.y === 'number') section.y = p.y;
 
-    await placeNode(figmaCtx, section, p.parentId, 'create_section');
+    const placed = await placeNode(figmaCtx, section, p.parentId, 'create_section');
 
     const result: CreateResult = {
       ok: true,
       nodeId: section.id,
       name: section.name,
       type: section.type,
+      ...placed,
     };
     return result;
   };

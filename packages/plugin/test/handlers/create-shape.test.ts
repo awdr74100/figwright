@@ -55,7 +55,7 @@ const setup = (nodes: Record<string, unknown> = {}) => {
     createLine: make('LINE'),
     createPolygon: make('POLYGON'),
     createStar: make('STAR'),
-    currentPage: { appendChild: (n: unknown) => appended.push(n) },
+    currentPage: { id: '0:1', name: 'Page 1', appendChild: (n: unknown) => appended.push(n) },
     getNodeByIdAsync: async (id: string) => nodes[id] ?? created.find(c => c.id === id) ?? null,
     root: { documentColorProfile: 'SRGB' },
   } as unknown as typeof figma;
@@ -74,7 +74,13 @@ describe('create_shape handler', () => {
     })) as CreateResult;
     expect(created[0]).toMatchObject({ width: 240, height: 0, x: 10, y: 20, name: 'rule' });
     expect(appended).toHaveLength(1);
-    expect(result).toEqual({ ok: true, nodeId: '9:1', name: 'rule', type: 'LINE' });
+    expect(result).toEqual({
+      ok: true,
+      nodeId: '9:1',
+      name: 'rule',
+      type: 'LINE',
+      page: { id: '0:1', name: 'Page 1' },
+    });
   });
 
   it('creates a polygon with its side count and a star with points and inner radius', async () => {

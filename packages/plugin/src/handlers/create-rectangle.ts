@@ -25,9 +25,15 @@ export const createCreateRectangleHandler =
     if (typeof p.x === 'number') rect.x = p.x;
     if (typeof p.y === 'number') rect.y = p.y;
 
-    await placeNode(figmaCtx, rect, p.parentId, 'create_rectangle');
+    const placed = await placeNode(figmaCtx, rect, p.parentId, 'create_rectangle');
     await applyInitialProps(figmaCtx, rect, params as Record<string, unknown>, 'create_rectangle');
 
-    const result: CreateResult = { ok: true, nodeId: rect.id, name: rect.name, type: rect.type };
+    const result: CreateResult = {
+      ok: true,
+      nodeId: rect.id,
+      name: rect.name,
+      type: rect.type,
+      ...placed,
+    };
     return result;
   };

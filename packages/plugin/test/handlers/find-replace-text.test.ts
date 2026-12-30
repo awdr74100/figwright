@@ -1,4 +1,4 @@
-import type { BatchNodeResult } from '@figwright/shared';
+import type { FindReplaceTextResult } from '@figwright/shared';
 import { describe, expect, it, vi } from 'vitest';
 
 import { createFindReplaceTextHandler } from '../../src/handlers/find-replace-text.js';
@@ -7,7 +7,9 @@ import { type FakeText, makeText } from './text-fake.js';
 const makeFigma = (nodes: FakeText[], fonts: { loaded: boolean }): typeof figma =>
   ({
     mixed: Symbol('mixed'),
-    currentPage: { findAllWithCriteria: () => nodes },
+    currentPage: { id: '0:1', name: 'Page 1', findAllWithCriteria: () => nodes },
+    getNodeByIdAsync: async (id: string) =>
+      id === '1:0' ? { id, findAllWithCriteria: () => nodes } : null,
     loadFontAsync: vi.fn<() => Promise<void>>(async () => {
       fonts.loaded = true;
     }),
@@ -25,11 +27,29 @@ describe('find_replace_text handler', () => {
       texts: [hit, miss],
       handler,
     } = setup(['1:1', [['Hello hello HELLO', 'plain']]], ['1:2', [['nothing here', 'plain']]]);
-    const result = (await handler({ find: 'hello', replace: 'hi' })) as BatchNodeResult;
+    const result = (await handler({ find: 'hello', replace: 'hi' })) as FindReplaceTextResult;
 
     expect(hit!.characters).toBe('hi hi hi');
     expect(miss!.characters).toBe('nothing here');
-    expect(result).toEqual({ ok: true, affected: ['1:1'] });
+    expect(result).toEqual({
+      ok: true,
+      affected: ['1:1'],
+      page: { id: '0:1', name: 'Page 1' },
+    });
+  });
+
+  it('names the page it searched only when it chose one, matches or not', async () => {
+    const { handler } = setup(['1:1', [['Hello', 'plain']]]);
+    // Nothing found is what a search of the wrong page looks like, so it says where it looked.
+    expect(await handler({ find: 'absent', replace: 'x' })).toEqual({
+      ok: true,
+      affected: [],
+      page: { id: '0:1', name: 'Page 1' },
+    });
+    expect(await handler({ find: 'Hello', replace: 'Hi', root: '1:0' })).toEqual({
+      ok: true,
+      affected: ['1:1'],
+    });
   });
 
   it('respects caseSensitive', async () => {

@@ -14,13 +14,18 @@ export const createComponentTool: ToolSpec = {
     'under a parent (default: current page). With fromNodeId and parentId, a parent the component ' +
     'cannot move into (the node itself or a layer inside it, an instance or a layer inside one, a ' +
     'component or a layer inside one — a component set is fine) is refused before the node is ' +
-    'converted. Returns { ok, nodeId, name, type, adjusted? }.',
+    'converted. fromNodeId is refused inside a batch, which could not undo the conversion: convert ' +
+    'outside it and use the returned nodeId, or, for a new component, create it empty in the ' +
+    'batch and build into it with "$N". Returns { ok, nodeId, name, type, page?, adjusted? }.',
   inputSchema: z.object({
     fromNodeId: z
       .string()
       .optional()
       .describe('Convert this existing node into a component (default: create an empty component)'),
-    parentId: z.string().optional().describe('Parent node id (default: current page)'),
+    parentId: z
+      .string()
+      .optional()
+      .describe('Parent node id (default: current page, named in the result)'),
     name: z.string().optional(),
     x: z.number().optional(),
     y: z.number().optional(),

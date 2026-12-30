@@ -25,7 +25,7 @@ export const importImageTool: ToolSpec = {
     'height whichever source is used, so downscale a camera-resolution photo before importing it. ' +
     'The rectangle defaults to the image size unless width/height are given. scaleMode is ' +
     'FILL / FIT / CROP / TILE (default FILL). For vector SVG (logos / icons) use import_svg instead. ' +
-    'Returns { ok, nodeId, name, type }.',
+    'Returns { ok, nodeId, name, type, page? }.',
   inputSchema: z.object({
     path: z
       .string()
@@ -38,7 +38,10 @@ export const importImageTool: ToolSpec = {
     data: z.string().optional().describe('Base64-encoded image bytes (PNG / JPG / GIF)'),
     url: z.string().optional().describe('Image URL to fetch instead of data'),
     name: z.string().optional().describe('Optional name for the new rectangle'),
-    parentId: z.string().optional().describe('Parent node id (default: current page)'),
+    parentId: z
+      .string()
+      .optional()
+      .describe('Parent node id (default: current page, named in the result)'),
     x: z.number().optional(),
     y: z.number().optional(),
     width: z.number().min(0).optional().describe('Override width (default: image width)'),

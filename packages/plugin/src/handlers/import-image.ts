@@ -51,8 +51,14 @@ export const createImportImageHandler =
     if (typeof p.y === 'number') rect.y = p.y;
     rect.fills = [{ type: 'IMAGE', scaleMode, imageHash: image.hash }];
 
-    await placeNode(figmaCtx, rect, p.parentId, 'import_image');
+    const placed = await placeNode(figmaCtx, rect, p.parentId, 'import_image');
 
-    const result: CreateResult = { ok: true, nodeId: rect.id, name: rect.name, type: rect.type };
+    const result: CreateResult = {
+      ok: true,
+      nodeId: rect.id,
+      name: rect.name,
+      type: rect.type,
+      ...placed,
+    };
     return result;
   };

@@ -18,9 +18,12 @@ export const createVectorTool: ToolSpec = {
     'measures from afterwards. An open path needs strokes to be seen (pass strokes / strokeWeight ' +
     'here); a closed one takes fills. Then shape its stroke ' +
     'with set_complex_stroke (a brush, a hand-drawn wobble, a taper) or set text along it with ' +
-    'create_text_path. For a whole SVG file use import_svg. Returns { ok, nodeId, name, type }.',
+    'create_text_path. For a whole SVG file use import_svg. Returns { ok, nodeId, name, type, page? }.',
   inputSchema: z.object({
-    parentId: z.string().optional().describe('Container node id; omit for current page'),
+    parentId: z
+      .string()
+      .optional()
+      .describe('Container node id; omit for current page (named in the result)'),
     name: z.string().optional().describe('Layer name'),
     x: z.number().optional().describe('Where the drawing’s x = 0 falls in the parent (default 0)'),
     y: z.number().optional().describe('Where the drawing’s y = 0 falls in the parent (default 0)'),
