@@ -4,9 +4,9 @@
  *
  * - The sublayer has an id, but `getNodeByIdAsync` does not find it, and neither a scene walk nor a
  *   search for TEXT reaches it — so the tools take the container's id.
- * - It carries the run-level half of a TEXT node's API: `characters`, every styled-segment field and
- *   the range setters for them. It has no box (no width, height or auto-resize) and no node-level
- *   variable bindings.
+ * - It carries the run-level half of a TEXT node's API: `characters`, every styled-segment field
+ *   and the range setters for them. It has no box (no width, height or auto-resize) and no
+ *   node-level variable bindings.
  * - FigJam writes it in Inter Medium. A connector with no label yet reports an empty font (family
  *   `''`), and writing one needs Inter Medium loaded — Figma's own refusal names it.
  */

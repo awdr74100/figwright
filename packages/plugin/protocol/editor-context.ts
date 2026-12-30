@@ -48,8 +48,8 @@
  *   alike, all with `Can't call "X" in read-only mode`. The first draft said only "nodes", which
  *   would have left an agent thinking variables were still writable. The wording also avoids
  *   repeating "read-only" — Figma's own message says it; what this adds is the scope and the exit.
- * - FigJam **does** have frames: `createFrame`, `createSection`, `createRectangle`, `createText` and
- *   `createConnector` all succeed there (verified live — `create_connector` builds real
+ * - FigJam **does** have frames: `createFrame`, `createSection`, `createRectangle`, `createText`
+ *   and `createConnector` all succeed there (verified live — `create_connector` builds real
  *   ConnectorNodes, with `connectorStart`/`connectorEnd` endpoint binding and a text label, in an
  *   actual FigJam board). What it lacks is components, variables and styles, whose APIs are missing
  *   outright — `figma.variables` is `undefined` and `createPaintStyle` is `not a function`, so the

@@ -4,8 +4,8 @@ import { plainToMarkdown } from '../src/documentation.js';
  * A COMPONENT / COMPONENT_SET whose documentation fields behave as Figma's were measured to
  * (2026-11-19, Figma Design):
  *
- * - `description =` trims surrounding whitespace, stores `\r\n` / `\r` as `\n`, drops everything from
- *   a NUL on, and makes the markdown the escaped plain text — wiping any formatting;
+ * - `description =` trims surrounding whitespace, stores `\r\n` / `\r` as `\n`, drops everything
+ *   from a NUL on, and makes the markdown the escaped plain text — wiping any formatting;
  * - `descriptionMarkdown =` rewrites `_x_` as `*x*` and drops a hard break's trailing spaces, and
  *   makes the plain text the markdown with its syntax stripped (paragraph breaks as three
  *   newlines);

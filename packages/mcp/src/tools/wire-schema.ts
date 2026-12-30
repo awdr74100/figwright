@@ -15,8 +15,8 @@ import type { ToolSpec } from './spec.js';
  * - `serverOnlyArgs` names fields that stay on the server (`outPath`, `outDir`) — removed.
  * - `injectedArgs` names fields the server adds that appear in no schema (`binary`, `budget`,
  *   `forVision`) — added.
- * - A write additionally carries the server-generated `requestId` the plugin dedupes on, derived from
- *   `kind` at the dispatch site rather than declared per tool.
+ * - A write additionally carries the server-generated `requestId` the plugin dedupes on, derived
+ *   from `kind` at the dispatch site rather than declared per tool.
  *
  * Deriving the wire shape here rather than writing it out per tool is the point. A hand-kept
  * parallel list of plugin arguments is the mirror that goes stale silently — the failure

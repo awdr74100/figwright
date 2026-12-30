@@ -13,8 +13,8 @@ import {
  * batch-refs.ts). The shared half resolves every position that is an id by schema alone. This half
  * adds the places only the file can settle, all of them component properties:
  *
- * - A VARIANT property's id is its bare name, and a designer can call one anything, `$0` included. A
- *   `propertyId` of edit_component_property — and a key of set_instance_properties, which is a
+ * - A VARIANT property's id is its bare name, and a designer can call one anything, `$0` included.
+ *   A `propertyId` of edit_component_property — and a key of set_instance_properties, which is a
  *   property id too — is therefore read as a reference only when the component has no property of
  *   that literal name, so a call naming a real property means what it always meant.
  * - A property value is an id only for an INSTANCE_SWAP property: the component to swap in (Figma

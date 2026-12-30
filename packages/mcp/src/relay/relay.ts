@@ -181,10 +181,11 @@ export class Relay {
      *
      * - Recording per request rather than in a shared "who served last?" field means two concurrent
      *   calls to plugins on different builds cannot read each other's answer.
-     * - Invoking it _here_ rather than from the socket handler is what lets the caller attribute the
-     *   result at all. The handler runs in the socket's async context, so anything context-scoped a
-     *   caller set up (`captureNotices`) is invisible from there — a callback fired at that point
-     *   reaches nobody, which is precisely what shipped until an end-to-end test caught it.
+     * - Invoking it _here_ rather than from the socket handler is what lets the caller attribute
+     *   the result at all. The handler runs in the socket's async context, so anything
+     *   context-scoped a caller set up (`captureNotices`) is invisible from there — a callback
+     *   fired at that point reaches nobody, which is precisely what shipped until an end-to-end
+     *   test caught it.
      */
     onServed?: (servingSessionId: string | undefined) => void,
   ): Promise<unknown> {

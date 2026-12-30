@@ -19,8 +19,8 @@ export interface PanelWindow {
  * - Capture is what keeps events coming to this document once the pointer leaves the _iframe_.
  *   Nothing else can do that; a listener on `window` is still a listener inside a document the
  *   pointer is no longer over.
- * - The `window` listeners are what keep the drag working if capture is never established or is lost
- *   mid-drag. Capture is not guaranteed: `setPointerCapture` can throw, and the browser drops
+ * - The `window` listeners are what keep the drag working if capture is never established or is
+ *   lost mid-drag. Capture is not guaranteed: `setPointerCapture` can throw, and the browser drops
  *   capture on its own (the captured element being re-rendered away is enough).
  *
  * Depending on capture alone is what makes a resize drag stop halfway: the moment the pointer is

@@ -7,13 +7,13 @@ import { plainToMarkdown, quoteForMessage } from './documentation.js';
  *
  * - It keeps `label` and `labelMarkdown` both and returns both on a read, but a write takes exactly
  *   one ("Only one of label or labelMarkdown should be given").
- * - A plain label is trimmed, its line breaks become `\n`, everything from a NUL is dropped, and the
- *   markdown made from it escapes `\ * _ ` ~` — the same rule as a component description's
+ * - A plain label is trimmed, its line breaks become `\n`, everything from a NUL is dropped, and
+ *   the markdown made from it escapes `\ * _ ` ~` — the same rule as a component description's
  *   (plainToMarkdown, exact on all 437 strings tried).
- * - Markdown is rewritten into Figma's own form (`_it_` → `*it*`), and a paragraph break in it reads
- *   back in the plain label as three newlines.
- * - So neither side alone writes back every annotation as it was: the markdown of a label written as
- *   plain text holds its three newlines literally, and written back as markdown each turns into
+ * - Markdown is rewritten into Figma's own form (`_it_` → `*it*`), and a paragraph break in it
+ *   reads back in the plain label as three newlines.
+ * - So neither side alone writes back every annotation as it was: the markdown of a label written
+ *   as plain text holds its three newlines literally, and written back as markdown each turns into
  *   five. An annotation is therefore written back by the side it was written with — plain when its
  *   markdown is what its plain label makes, markdown otherwise — which round-trips every case
  *   tried.

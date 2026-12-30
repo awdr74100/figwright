@@ -99,13 +99,13 @@ export interface DesignContextTextSegment {
  *
  * - Minimal: id / name / type
  * - Compact: + x / y / width / height (+ visible only when hidden)
- * - Full: + rotation / opacity / cornerRadius / fills / text mixin `truncated` marks children dropped
- *   at the depth limit; `deduped` marks an instance whose main component was already expanded (its
- *   children are omitted), with `mainComponentId` for cross-ref. A deduped instance keeps its own
- *   `textOverrides` — the visible text it actually renders — and `propertyOverrides` — the visual
- *   fields it renders differently from the main component (recoloured title, hidden badge) — so
- *   codegen gets per-instance content _and_ per-instance styling without re-expanding the collapsed
- *   subtree (every card title / list item / form label differs).
+ * - Full: + rotation / opacity / cornerRadius / fills / text mixin `truncated` marks children
+ *   dropped at the depth limit; `deduped` marks an instance whose main component was already
+ *   expanded (its children are omitted), with `mainComponentId` for cross-ref. A deduped instance
+ *   keeps its own `textOverrides` — the visible text it actually renders — and `propertyOverrides`
+ *   — the visual fields it renders differently from the main component (recoloured title, hidden
+ *   badge) — so codegen gets per-instance content _and_ per-instance styling without re-expanding
+ *   the collapsed subtree (every card title / list item / form label differs).
  *
  * Grounding fields (M3): `styleIds` / `boundVariables` link a node to design-system styles and
  * variables (id → token name, resolved downstream); `componentProperties` carries an INSTANCE's

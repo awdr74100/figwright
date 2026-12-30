@@ -11,15 +11,15 @@ import type {
  *
  * - They leave `relativeTransform`, `rotation`, `x` / `y`, the bounding box and the render bounds
  *   unchanged, so a 3D node takes the same room in a layout as without it.
- * - `transformOrigin` does nothing without a 3D transform (a turned node exports the same with either
- *   origin), so it is only reported beside one.
+ * - `transformOrigin` does nothing without a 3D transform (a turned node exports the same with
+ *   either origin), so it is only reported beside one.
  * - A `FIXED_ORDER` transform renders as CSS `translateZ() rotateX() rotateY() rotateZ()` in that
  *   order, about the origin, in the node's own (already turned) axes, with the same signs as CSS —
  *   39 scenes, all within 0.4% of Figma's pixels; Figma's own SVG export writes the same CSS.
  * - One switched off (`visible: false`) is not drawn at all, though `getCSSAsync` still writes it
  *   out.
- * - The angles come back with float32 noise (30 reads 30.000000834826057), so values are rounded to 4
- *   decimals.
+ * - The angles come back with float32 noise (30 reads 30.000000834826057), so values are rounded to
+ *   4 decimals.
  */
 
 const round4 = (v: number): number => {

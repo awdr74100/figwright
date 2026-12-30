@@ -1368,14 +1368,15 @@ const rgbaOf = (c: RGBA): NonNullable<SerializedEffect['color']> => ({
  *
  * - `noiseSize` is the X alone; the Y is only in `noiseSizeVector`, so with X 5 / Y 10 the scalar
  *   reads 5. The vector is the size; the scalar stands in only where no vector is reported.
- * - A MULTITONE effect still reports a `color`, but the panel has no colour row for it and the value
- *   does not move when the panel's opacity does — a leftover, not a setting, so it is left out
- *   rather than handed on as if the designer had chosen it.
+ * - A MULTITONE effect still reports a `color`, but the panel has no colour row for it and the
+ *   value does not move when the panel's opacity does — a leftover, not a setting, so it is left
+ *   out rather than handed on as if the designer had chosen it.
  * - `blendMode` is declared, but no noise object carries it, not even after a blend mode is picked
  *   from the panel, and Figma rejects the key when an effect is written. It cannot be read, so it
  *   is not emitted.
- * - A variable the panel binds to a noise field leaves the effect's own `boundVariables` empty; only
- *   the node's `boundVariables.effects` names it, so which field it drives cannot be told here.
+ * - A variable the panel binds to a noise field leaves the effect's own `boundVariables` empty;
+ *   only the node's `boundVariables.effects` names it, so which field it drives cannot be told
+ *   here.
  */
 const serializeNoise = (noise: NoiseEffect): Partial<SerializedEffect> => {
   const out: Partial<SerializedEffect> = {
