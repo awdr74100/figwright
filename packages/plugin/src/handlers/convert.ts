@@ -24,7 +24,7 @@ const COLOR_SPACES = ['SRGB', 'DISPLAY_P3'] as const;
  * channels are in another space instead: a colour taken from code is sRGB, and written raw into a
  * P3 file it would paint a more saturated colour than the code shows.
  */
-interface WireColor {
+export interface WireColor {
   r: number;
   g: number;
   b: number;

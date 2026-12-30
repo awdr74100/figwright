@@ -69,6 +69,32 @@ describe('handleUseFile', () => {
     expect(result.files.map(f => f.fileName)).toEqual(['Brand']);
   });
 
+  it('names the session its list marks after the claimed panel was reopened', async () => {
+    await handleUseFile(
+      { fileName: 'Marketing' },
+      async () => [session('s-old', 'Marketing')],
+      plugins({ 's-old': 'Marketing' }),
+    );
+    const read = (byId: Record<string, string>) =>
+      handleUseFile({}, async () => Object.keys(byId).map(id => session(id, null)), plugins(byId));
+
+    const reopened = await read({ 's-1': 'Brand', 's-new': 'Marketing' });
+    expect(reopened.bound).toEqual({ sessionId: 's-new', fileName: 'Marketing' });
+    expect(reopened.files.map(f => [f.sessionId, f.bound])).toEqual([
+      ['s-1', false],
+      ['s-new', true],
+    ]);
+    // Asking is a read: the claim itself is left for the next call to move.
+    expect(getFileTarget()).toEqual({ sessionId: 's-old', fileName: 'Marketing' });
+
+    // Not open, or open twice: nothing is marked, and the claim is reported as it stands.
+    const closed = await read({ 's-1': 'Brand' });
+    expect(closed.bound).toEqual({ sessionId: 's-old', fileName: 'Marketing' });
+    const twice = await read({ 's-2': 'Marketing', 's-3': 'Marketing' });
+    expect(twice.bound).toEqual({ sessionId: 's-old', fileName: 'Marketing' });
+    expect(twice.files.map(f => f.bound)).toEqual([false, false]);
+  });
+
   it('releases the claim', async () => {
     const sessions = [session('s-1', 'Brand'), session('s-2', 'Marketing')];
     const dispatch = plugins({ 's-1': 'Brand', 's-2': 'Marketing' });
