@@ -2,8 +2,8 @@
  * A TEXT node's box: its size, auto-resize mode and line clamp, which Figma couples in ways the
  * typings never state. Each rule below was measured in a real file:
  *
- * - `resize()` fixes the box (textAutoResize NONE) only when the height changes. A resize that keeps
- *   the height leaves auto sizing on and re-wraps at the new width — auto width becoming auto
+ * - `resize()` fixes the box (textAutoResize NONE) only when the height changes. A resize that
+ *   keeps the height leaves auto sizing on and re-wraps at the new width — auto width becoming auto
  *   height — and a resize to the size the box already has changes nothing at all.
  * - Writing textAutoResize to a value it does not already read turns the ellipsis off and clears
  *   maxLines; writing TRUNCATE (a fixed box with the ellipsis on) turns the ellipsis on.
@@ -16,9 +16,9 @@
  * - Layout sizing moves the mode without touching the clamp: HUG makes auto size, FIXED or FILL
  *   height a fixed box.
  * - A vertically centred fixed box moved when switched to auto height.
- * - FigJam keeps a fixed text box at least as tall as its text: a resize below that lands on it (20,
- *   30 and 31 all came back 45 for a text needing 45; 100 stayed 100). The other rules here held
- *   there too.
+ * - FigJam keeps a fixed text box at least as tall as its text: a resize below that lands on it
+ *   (20, 30 and 31 all came back 45 for a text needing 45; 100 stayed 100). The other rules here
+ *   held there too.
  * - Inside an instance, `resize()` is ignored outright (the layer keeps its size, mode and sizing)
  *   and an x / y write throws — except in content Figma lets a plugin resize, such as a slot's. A
  *   mode or ellipsis write still lands there: NONE / TRUNCATE fixes auto-sized text at its size.

@@ -4,15 +4,15 @@
  *
  * - The list is assigned whole and refused whole — one bad entry and nothing is written;
  * - A hidden frame is not refused: its entry is dropped from the list read back, yet kept;
- * - A flow whose frame stops qualifying (hidden, nested) is kept out of sight, not deleted, and comes
- *   back when the frame qualifies again — but a write made meanwhile loses its place, so it comes
- *   back at the end (in Figma it lands somewhere a plugin cannot choose; the end stands in for
- *   that);
+ * - A flow whose frame stops qualifying (hidden, nested) is kept out of sight, not deleted, and
+ *   comes back when the frame qualifies again — but a write made meanwhile loses its place, so it
+ *   comes back at the end (in Figma it lands somewhere a plugin cannot choose; the end stands in
+ *   for that);
  * - An entry removed by a write while its frame qualifies is gone for good;
- * - A connection landing on a page with no flows makes the connection's top-level frame a flow named
- *   "Flow 1", which taking the connection away again does not undo. (Figma's rule for when it does
- *   this also depends on the page's history; this models the case it was seen to fire in, a page
- *   that never had a flow.)
+ * - A connection landing on a page with no flows makes the connection's top-level frame a flow
+ *   named "Flow 1", which taking the connection away again does not undo. (Figma's rule for when it
+ *   does this also depends on the page's history; this models the case it was seen to fire in, a
+ *   page that never had a flow.)
  */
 
 export interface FakeNode {

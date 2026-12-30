@@ -8,8 +8,8 @@ import type { SandboxToolHandler } from '../dispatcher.js';
  *
  * - Colours are yellow / orange / red / pink / violet / blue / teal / green; anything else is
  *   refused.
- * - A label must not be empty on create; setLabel('') is accepted and leaves a nameless category, so
- *   update refuses it. Labels need not be unique — Figma creates a second "Development".
+ * - A label must not be empty on create; setLabel('') is accepted and leaves a nameless category,
+ *   so update refuses it. Labels need not be unique — Figma creates a second "Development".
  * - Renaming or recolouring a preset, even to the label or colour it already has, makes it a custom
  *   category for good (isPreset goes false and nothing sets it back; both measured on a fresh
  *   file's presets), so a field that already holds its value is not written.

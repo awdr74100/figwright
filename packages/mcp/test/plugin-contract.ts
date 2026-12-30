@@ -94,11 +94,11 @@ export const derivePluginContract = (): PluginToolContract => {
  * Three shapes reach a sandbox handler, and all three had to be covered before this proved
  * anything. Mutation found the first two while it was being written:
  *
- * - `{ ...args, extra: … }` — walked brace to brace, not matched to the first key after the spread. A
- *   second key added beside an existing one is the likeliest careless change, and a first-key-only
- *   regex reports the old key and calls the file clean.
- * - Object literals handed straight to `dispatch(TOOL, { … })` — several tools build the payload for
- *   another tool by hand, so a field added there never passes through `...args` at all.
+ * - `{ ...args, extra: … }` — walked brace to brace, not matched to the first key after the spread.
+ *   A second key added beside an existing one is the likeliest careless change, and a
+ *   first-key-only regex reports the old key and calls the file clean.
+ * - Object literals handed straight to `dispatch(TOOL, { … })` — several tools build the payload
+ *   for another tool by hand, so a field added there never passes through `...args` at all.
  * - `someArgs.field = …` on a `Record` built up before dispatch (`contextArgs`, `pluginArgs`).
  *
  * Only top-level keys count in each case: a key nested inside a value belongs to that value's

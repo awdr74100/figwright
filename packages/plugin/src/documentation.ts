@@ -9,8 +9,8 @@ import type { DocumentationLinkInfo } from '@figwright/shared';
  * `descriptionMarkdown` makes `description` that markdown with its syntax stripped. Neither
  * direction round-trips in general (measured 2026-11-19 against Figma Design):
  *
- * - Plain → markdown escapes `\ * _ \` ~`and nothing else, so plain text such as`[x](y)`, `1. a`, `-
- *   a`or`# a` reads back from its own markdown as a link, a list or a heading;
+ * - Plain → markdown escapes `\ * _ \` ~`and nothing else, so plain text such as`[x](y)`, `1. a`,
+ *   `- a`or`# a` reads back from its own markdown as a link, a list or a heading;
  * - Markdown → plain drops every marker, and writes paragraph breaks as three newlines.
  *
  * Which is why restoring a description has to try both, and check what landed (writeDescription).

@@ -257,8 +257,8 @@ export const bindFileTarget = async (
  * 3. It is gone, and exactly one connected session carries the bound file name — the panel was
  *    reopened, so adopt the new session id. Safe to do silently _because_ it is unique among what
  *    is connected: there is no other file it could have meant.
- * 4. Anything else — throw. Zero matches means the file is not open; two or more means the name cannot
- *    choose, and guessing is the failure this exists to prevent.
+ * 4. Anything else — throw. Zero matches means the file is not open; two or more means the name
+ *    cannot choose, and guessing is the failure this exists to prevent.
  */
 export const resolveFileTarget = async (
   connectedSessions: SessionSource,

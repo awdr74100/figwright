@@ -7,8 +7,8 @@
  * - A raw write to a variable-bound node field drops the binding, and assigning the old number back
  *   does not bring it back (opacity, width via resize, itemSpacing, visible, a corner radius under
  *   a uniform write all came back unbound).
- * - Writing fills / strokes / effects / layoutGrids detaches the style that supplied them, even when
- *   the value written is identical; so does a typography write on text. Only the style setter
+ * - Writing fills / strokes / effects / layoutGrids detaches the style that supplied them, even
+ *   when the value written is identical; so does a typography write on text. Only the style setter
  *   re-attaches.
  * - Setting `characters` on mixed-style text flattens every run to the first run's style.
  * - `resize()` flips HUG and FILL to FIXED, turns a text node's auto-resize off, and applies

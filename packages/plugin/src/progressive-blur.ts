@@ -11,8 +11,8 @@
  *
  * - BACKGROUND_BLUR: four `backdrop-filter` overlays stacked over the node, each faded in along its
  *   quarter of the ramp, 2.2–2.5; one masked overlay, 6.5–18; a uniform blur, 16–35.
- * - LAYER_BLUR: four blurred copies of the content stacked over it, faded in the same way, 0.7–1.0; a
- *   uniform blur, 6–11.
+ * - LAYER_BLUR: four blurred copies of the content stacked over it, faded in the same way, 0.7–1.0;
+ *   a uniform blur, 6–11.
  *
  * Two measured facts shape the steps. A Figma blur of radius r is a Gaussian of standard deviation
  * `r × 0.43` — fitted straight off a blurred hard edge at 1x and 2x (0.425–0.44 for radii 4–32,

@@ -20,13 +20,13 @@ type Mode = 'NONE' | 'HEIGHT' | 'WIDTH_AND_HEIGHT' | 'TRUNCATE';
 /**
  * A TEXT node whose box follows the rules measured in a real file (see text-box.ts):
  *
- * - Resize() fixes the box only when the height changes, carrying the clamp over from auto sizing and
- *   clearing it on an already-fixed box; a width-only resize keeps auto sizing (auto width becoming
- *   auto height) and re-wraps; a same-size resize does nothing.
- * - A fixed box with the ellipsis reads back as TRUNCATE; moving the mode turns the ellipsis off and
- *   clears maxLines, and writing TRUNCATE turns the ellipsis on.
- * - MaxLines reads back only on auto-sized text with the ellipsis on; turning the ellipsis off clears
- *   it, turning it on for auto-sized text that had none sets it to 1.
+ * - Resize() fixes the box only when the height changes, carrying the clamp over from auto sizing
+ *   and clearing it on an already-fixed box; a width-only resize keeps auto sizing (auto width
+ *   becoming auto height) and re-wraps; a same-size resize does nothing.
+ * - A fixed box with the ellipsis reads back as TRUNCATE; moving the mode turns the ellipsis off
+ *   and clears maxLines, and writing TRUNCATE turns the ellipsis on.
+ * - MaxLines reads back only on auto-sized text with the ellipsis on; turning the ellipsis off
+ *   clears it, turning it on for auto-sized text that had none sets it to 1.
  * - A vertically centred box moves when auto height re-fits it.
  * - It keeps one truncation limit: a line count written clears a maxHeight bound.
  *
