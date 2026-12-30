@@ -324,6 +324,24 @@ describe('references to a layer inside a clone ("$N[id]")', () => {
     }
   });
 
+  it('reads a layer id pasted from a Figma URL', () => {
+    expect(parseBatchRef('$0[1-2]')).toEqual(parseBatchRef('$0[1:2]'));
+    expect(parseBatchRef('$0[I1-2;3-4]')?.layer).toBe('I1:2;3:4');
+  });
+
+  it('says so when one is written wrongly, except in a property id', () => {
+    const at = (params: unknown) =>
+      batchRefOrderError([
+        { tool: 'clone_node', params: { nodeId: '1:1' } },
+        { tool: 'x', params },
+      ]);
+    for (const value of ['$0[Label]', '$0[]', '$0[1:2', '$0.nodeId[1:2]', '$0[$0[1:2]]']) {
+      expect(at({ nodeId: value })).toContain('which is not a reference this reads');
+      expect(at({ propertyId: value })).toBeNull();
+      expect(at({ characters: value })).toBeNull();
+    }
+  });
+
   it('resolves to the copy of that layer', () => {
     const copies = [new Map([['1:2', '9:2']])];
     expect(

@@ -34,7 +34,6 @@
 // reference must name an earlier op) and refuses to send references to a plugin too old to resolve
 // them, which would otherwise read `"$0"` as an id that does not exist — and for the tools that
 // skip ids they cannot find (reparent / move / group / lock …), still answer `ok`.
-
 //
 // `clone_node` is the one op that creates layers its result does not name: the copy's root is
 // `"$N"`, but everything inside it has ids no caller can know before the batch returns. So
@@ -55,18 +54,24 @@ export interface BatchRef {
 }
 
 const REF = /^\$(0|[1-9]\d{0,5})(?:\.([A-Za-z][A-Za-z0-9]*))?$/;
-const COPIED_LAYER_REF = /^\$(0|[1-9]\d{0,5})\[(\$(?:0|[1-9]\d{0,5})|I?\d+:\d+(?:;\d+:\d+)*)\]$/;
+const COPIED_LAYER_REF =
+  /^\$(0|[1-9]\d{0,5})\[(\$(?:0|[1-9]\d{0,5})|I?\d+[:-]\d+(?:;\d+[:-]\d+)*)\]$/;
+
+/** Meant as a copied-layer reference, well formed or not. No real id starts like this. */
+const LAYER_REF_LIKE = /^\$\d+(?:\.\w+)?\[/;
 
 /**
  * `"$3"` → `{ index: 3 }`, `"$3.collectionId"` → `{ index: 3, key: 'collectionId' }`, `"$3[1:2]"` →
- * `{ index: 3, layer: '1:2' }`; else null.
+ * `{ index: 3, layer: '1:2' }` (a layer id pasted from a Figma URL, `1-2`, reads the same); else
+ * null.
  */
 export const parseBatchRef = (value: unknown): BatchRef | null => {
   if (typeof value !== 'string') return null;
   const match = REF.exec(value);
   if (match !== null) return { index: Number(match[1]), key: match[2] };
   const copied = COPIED_LAYER_REF.exec(value);
-  if (copied !== null) return { index: Number(copied[1]), key: undefined, layer: copied[2]! };
+  if (copied !== null)
+    return { index: Number(copied[1]), key: undefined, layer: copied[2]!.replaceAll('-', ':') };
   return null;
 };
 
@@ -198,6 +203,22 @@ export const findBatchRefs = (params: unknown): (BatchRefSite & { ref: BatchRef 
   return found;
 };
 
+/** The first value in an id position that means a layer inside a clone and does not parse as one. */
+const malformedLayerRef = (params: unknown): BatchRefSite | null => {
+  const found: BatchRefSite[] = [];
+  mapBatchRefSites(params, site => {
+    if (
+      site.field !== 'propertyId' &&
+      LAYER_REF_LIKE.test(site.value) &&
+      parseBatchRef(site.value) === null
+    ) {
+      found.push(site);
+    }
+    return site.value;
+  });
+  return found[0] ?? null;
+};
+
 /**
  * The tools whose `propertyId` is a component property's — the one id a user names freely, since a
  * VARIANT property's id is its bare name. Elsewhere `propertyId` is a Motion keyframe field's id,
@@ -238,14 +259,25 @@ export const findOpRefs = (
 /**
  * What can be wrong with a batch's references before anything runs: one naming its own op or a
  * later one, whose result does not exist yet when it is needed, or one naming a copied layer of an
- * op that copies nothing, or of a clone made before the layer was. Null when there is none. Both
- * ends run it — the server so a bad batch never leaves, the sandbox because a call can reach it
- * without passing this server (an older leader forwards a newer follower's batch).
+ * op that copies nothing, or of a clone made before the layer was, or written wrongly. Null when
+ * there is none. Both ends run it — the server so a bad batch never leaves, the sandbox because a
+ * call can reach it without passing this server (an older leader forwards a newer follower's
+ * batch).
  */
 export const batchRefOrderError = (
   ops: readonly { tool?: unknown; params?: unknown }[],
 ): string | null => {
   for (const [i, op] of ops.entries()) {
+    // Left alone it would be an id that matches nothing, which the tools that skip those answer `ok`
+    // to. A `propertyId` can be a name the user chose, so it is not judged.
+    const malformed = malformedLayerRef(op?.params);
+    if (malformed !== null) {
+      return (
+        `batch ops[${i}]: ${malformed.path} is "${malformed.value}", which is not a reference this ` +
+        'reads — a layer inside a clone is "$N[id]", with the id of the original layer (e.g. ' +
+        '"$0[1:12]") or "$M" for one an earlier op made'
+      );
+    }
     for (const site of findOpRefs(op, i)) {
       if (site.ref.index >= i) {
         return (

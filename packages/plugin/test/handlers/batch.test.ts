@@ -4301,7 +4301,7 @@ describe('batch references to a layer inside a clone ("$N[id]")', () => {
     }
     const row = tree.node('1:1', 'FRAME', page, { clone });
     tree.node('1:2', 'RECTANGLE', row, { fills: [] });
-    const cell = tree.node('1:3', 'FRAME', row);
+    const cell = tree.node('1:3', 'FRAME', row, { clone });
     tree.node('1:4', 'RECTANGLE', cell);
     Object.assign(tree.figmaCtx, {
       currentPage: page,
@@ -4362,6 +4362,51 @@ describe('batch references to a layer inside a clone ("$N[id]")', () => {
       ['Card', ['Title']],
       ['Card', ['Title 2']],
     ]);
+  });
+
+  it('follows a layer through a copy of a copy, by the id it had first', async () => {
+    const { page, handler } = makeRow();
+    await handler({
+      ops: [
+        { tool: 'clone_node', params: { nodeId: '1:1' } },
+        { tool: 'clone_node', params: { nodeId: '$0' } },
+        { tool: 'clone_node', params: { nodeId: '$1' } },
+        { tool: 'rename_node', params: { nodeId: '$2[1:4]', name: 'Value 4' } },
+      ],
+    });
+    expect(page.children!.map(names)).toEqual([
+      ['1:1', '1:2', ['1:3', '1:4']],
+      ['1:1', '1:2', ['1:3', '1:4']],
+      ['1:1', '1:2', ['1:3', '1:4']],
+      ['1:1', '1:2', ['1:3', 'Value 4']],
+    ]);
+  });
+
+  it('follows a layer through a copy of part of a copy', async () => {
+    const { page, handler } = makeRow();
+    const { results } = (await handler({
+      ops: [
+        { tool: 'clone_node', params: { nodeId: '1:1' } },
+        { tool: 'clone_node', params: { nodeId: '$0[1:3]' } },
+        { tool: 'rename_node', params: { nodeId: '$1[1:4]', name: 'Value 3' } },
+      ],
+    })) as { results: { nodeId: string }[] };
+    const find = (n: TreeNode): TreeNode | undefined =>
+      n.id === results[1]!.nodeId ? n : n.children?.map(find).find(Boolean);
+    expect(names(find(page)!)).toEqual(['1:3', 'Value 3']);
+  });
+
+  it('refuses a layer reference it cannot read before anything runs', async () => {
+    const { page, handler } = makeRow();
+    await expect(
+      handler({
+        ops: [
+          { tool: 'clone_node', params: { nodeId: '1:1' } },
+          { tool: 'reparent_nodes', params: { nodeIds: ['$0[Label]'], newParentId: 'P0' } },
+        ],
+      }),
+    ).rejects.toThrow(/nodeIds\[0\] is "\$0\[Label\]", which is not a reference/);
+    expect(ids(page)).toEqual(['1:1']);
   });
 
   it('rolls the clone back when the layer is not inside the original', async () => {

@@ -101,58 +101,92 @@ const propertyTypes = async (
 };
 
 /**
- * The copy's id of each layer a later op names inside the clone op `cloneIndex` made, keyed by the
+ * For each clone op, the layers later ops name inside its copy — its own references, and those of a
+ * clone of that copy, whose layers are found through it. Read once for the whole batch, from the
+ * ops as they were sent.
+ */
+export const copiedLayersWanted = (
+  ops: readonly Op[],
+): ReadonlyMap<number, ReadonlySet<string>> => {
+  const wanted = new Map<number, Set<string>>();
+  const want = (clone: number, layers: Iterable<string>): void => {
+    const set = wanted.get(clone) ?? new Set<string>();
+    for (const layer of layers) set.add(layer);
+    wanted.set(clone, set);
+  };
+  ops.forEach((op, i) => {
+    for (const { ref } of findOpRefs(op, i)) {
+      if (ref.layer !== undefined) want(ref.index, [ref.layer]);
+    }
+  });
+  if (wanted.size === 0) return wanted;
+  // Last to first, so what a copy of a copy of a copy needs is passed all the way back.
+  for (let i = ops.length - 1; i >= 0; i -= 1) {
+    const layers = wanted.get(i);
+    const source = parseBatchRef((ops[i]!.params as Bag | null)?.nodeId);
+    if (layers === undefined || source === null || source.index >= i) continue;
+    if (ops[source.index]!.tool === 'clone_node') want(source.index, layers);
+  }
+  return wanted;
+};
+
+/**
+ * The copy's id of each `layers` entry inside the clone op `cloneIndex` made, keyed by the
  * reference's own text. Read right after the clone ran, while the two trees still match: a layer is
- * found by its position under the original, which a later op may change on either side. One that is
- * not inside the original is left out, and the op naming it says so.
+ * found by its position under the original, which a later op may change on either side. When the
+ * original is itself a copy made in this batch, a layer may be named by its first original too
+ * (`copies` leads from there). One that is not inside is left out, and the op naming it says so.
  */
 export const mapCopiedLayers = async (
   figmaCtx: typeof figma,
-  ops: readonly Op[],
+  layers: ReadonlySet<string>,
+  originalId: string,
   cloneIndex: number,
   results: readonly unknown[],
-): Promise<ReadonlyMap<string, string> | undefined> => {
-  const wanted = new Set(
-    ops.flatMap((op, i) =>
-      i <= cloneIndex
-        ? []
-        : findOpRefs(op, i).flatMap(({ ref }) =>
-            ref.index === cloneIndex && ref.layer !== undefined ? [ref.layer] : [],
-          ),
-    ),
-  );
-  if (wanted.size === 0) return undefined;
-
+  copies: CopiedLayers,
+): Promise<ReadonlyMap<string, string>> => {
   const nodeIdOf = (index: number): unknown => (results[index] as Bag | null)?.nodeId;
-  const rootId = (ops[cloneIndex]!.params as Bag).nodeId;
-  const copy = await figmaCtx.getNodeByIdAsync(nodeIdOf(cloneIndex) as string);
+  const [root, copy] = await Promise.all([
+    figmaCtx.getNodeByIdAsync(originalId),
+    figmaCtx.getNodeByIdAsync(nodeIdOf(cloneIndex) as string),
+  ]);
+
+  const counterpartOf = async (id: unknown): Promise<string | null> => {
+    // From the layer up to the original, then down the copy by the same positions. Positions are
+    // read only once the original is reached: above it may be a page that is not loaded.
+    const chain: BaseNode[] = [];
+    let node = typeof id === 'string' ? await figmaCtx.getNodeByIdAsync(id) : null;
+    while (node !== null && node.id !== root?.id) {
+      chain.unshift(node);
+      node = node.parent;
+    }
+    if (node === null) return null;
+    let original: BaseNode = node;
+    let counterpart: BaseNode | null = copy;
+    for (const child of chain) {
+      const index = (original as BaseNode & ChildrenMixin).children.findIndex(
+        sibling => sibling.id === child.id,
+      );
+      counterpart =
+        counterpart !== null && 'children' in counterpart
+          ? (counterpart.children[index] ?? null)
+          : null;
+      original = child;
+    }
+    return counterpart?.id ?? null;
+  };
 
   const pairs = await Promise.all(
-    [...wanted].map(async (layer): Promise<[string, string][]> => {
+    [...layers].map(async (layer): Promise<[string, string][]> => {
       const made = parseBatchRef(layer);
-      const id = made === null ? layer : nodeIdOf(made.index);
-      // From the layer up to the original, then down the copy by the same positions. Positions are
-      // read only once the original is reached: above it may be a page that is not loaded.
-      const chain: BaseNode[] = [];
-      let node = typeof id === 'string' ? await figmaCtx.getNodeByIdAsync(id) : null;
-      while (node !== null && node.id !== rootId) {
-        chain.unshift(node);
-        node = node.parent;
+      const named = made === null ? layer : nodeIdOf(made.index);
+      const inEarlierCopies = copies.flatMap(copied => copied?.get(layer) ?? []);
+      for (const id of [named, ...inEarlierCopies]) {
+        // eslint-disable-next-line no-await-in-loop -- the first that is inside wins
+        const found = await counterpartOf(id);
+        if (found !== null) return [[layer, found]];
       }
-      if (node === null) return [];
-      let original: BaseNode = node;
-      let counterpart: BaseNode | undefined = copy ?? undefined;
-      for (const child of chain) {
-        const index = (original as BaseNode & ChildrenMixin).children.findIndex(
-          sibling => sibling.id === child.id,
-        );
-        counterpart =
-          counterpart !== undefined && 'children' in counterpart
-            ? counterpart.children[index]
-            : undefined;
-        original = child;
-      }
-      return counterpart === undefined ? [] : [[layer, counterpart.id]];
+      return [];
     }),
   );
   return new Map(pairs.flat());
