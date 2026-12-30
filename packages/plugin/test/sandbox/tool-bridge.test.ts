@@ -81,7 +81,7 @@ describe('createToolBridge', () => {
     await expect(bridge.handler('batch', { ops: [], requestId: 'r1' })).rejects.toMatchObject({
       code: ErrorCode.Timeout,
       message: expect.stringMatching(
-        /sandbox tool timeout \(method=batch\)\. .*not cancelled.*ping.*runningWrites/,
+        /sandbox tool timeout \(method=batch\)\. .*not cancelled.*ping.*runningWrites.*stuck: ask the user to close/,
       ),
     });
     // Still nothing told to stop, which is what the message has to say.

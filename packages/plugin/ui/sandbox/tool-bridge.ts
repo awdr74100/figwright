@@ -3,7 +3,13 @@
  * a bridge message the sandbox can execute, and resolves once the matching reply comes back.
  */
 
-import { ErrorCode, getToolBudget, newId } from '@figwright/shared';
+import {
+  ErrorCode,
+  getToolBudget,
+  isWriteCall,
+  newId,
+  TIMED_OUT_WRITE_NOTE,
+} from '@figwright/shared';
 
 import {
   createToolCall,
@@ -20,13 +26,6 @@ import { onSandboxMessage, postToSandbox } from './messaging.js';
  * afterwards.
  */
 const LIBRARY_IMPORT_TOOLS: ReadonlySet<string> = new Set(['import_variable', 'import_style']);
-
-/**
- * Whether a call writes. The server gives every write a requestId, for the sandbox to dedupe
- * retries by, and gives reads none — so the call itself says, with no list of tools to keep here.
- */
-const isWrite = (params: unknown): boolean =>
-  typeof (params as { requestId?: unknown } | null | undefined)?.requestId === 'string';
 
 export type PostMessageFn = (msg: PluginBridgeMessage) => void;
 export type SubscribeFn = (cb: (raw: unknown) => void) => () => void;
@@ -93,18 +92,8 @@ export const createToolBridge = (opts: ToolBridgeOptions = {}): ToolBridge => {
                 'The import may still complete after this timeout.',
             ),
           );
-        } else if (isWrite(params)) {
-          // Nothing cancels the write, so "timeout" alone reads as "it failed": an agent then does it
-          // again, and the file ends up with both.
-          reject(
-            new PluginToolFailure(
-              ErrorCode.Timeout,
-              `${message}. The write was not cancelled: it may still be running, and may finish ` +
-                'after this error. Do not repeat it or fill in what looks missing yet — call ping ' +
-                'until plugin.runningWrites no longer lists it, then read the file to see what ' +
-                'it left.',
-            ),
-          );
+        } else if (isWriteCall(params)) {
+          reject(new PluginToolFailure(ErrorCode.Timeout, `${message}. ${TIMED_OUT_WRITE_NOTE}`));
         } else {
           reject(new Error(message));
         }

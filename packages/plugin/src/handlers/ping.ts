@@ -9,6 +9,8 @@ export const createPingHandler =
     currentPageId: figmaCtx.currentPage.id,
     currentPageName: figmaCtx.currentPage.name,
     fileKey: figmaCtx.fileKey ?? null,
+    // Which file the writes below are running in: with several open, a ping can reach another one.
+    fileName: figmaCtx.root.name,
     // Always there, empty included, so its absence means a plugin too old to say.
     runningWrites: runningWrites(),
     ts: Date.now(),

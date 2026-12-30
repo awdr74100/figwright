@@ -59,7 +59,7 @@ describe('ping reports the writes still running', () => {
       apiVersion: '1.0.0',
       editorType: 'figma',
       currentPage: page,
-      root: { children: [page] },
+      root: { name: 'Design', children: [page] },
       getNodeByIdAsync: async (id: string) => {
         if (id !== '1:2') return null;
         lookups += 1;
@@ -74,6 +74,8 @@ describe('ping reports the writes still running', () => {
       );
 
     expect(await running()).toEqual([]);
+    // Named, so a caller with several files open knows whose writes these are.
+    expect(await handlers.ping!({})).toMatchObject({ fileName: 'Design' });
     const batch = handlers.batch!({
       requestId: 'r1',
       ops: [{ tool: 'rename_node', params: { nodeId: '1:2', name: 'After' } }],
