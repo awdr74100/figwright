@@ -33,6 +33,7 @@ import {
   captureText,
   type GeometrySnapshot,
   type LayoutScope,
+  type LayoutWalks,
   type Placement,
   type PropsSnapshot,
   rebind,
@@ -2738,14 +2739,18 @@ interface Captured {
   layout: LayoutScope;
 }
 
-const captureOp = async (figmaCtx: typeof figma, op: ParsedOp): Promise<Captured> => {
+const captureOp = async (
+  figmaCtx: typeof figma,
+  op: ParsedOp,
+  walks?: LayoutWalks,
+): Promise<Captured> => {
   const inverse = INVERSES[op.tool]!;
   const state = await inverse.capture(figmaCtx, op.params);
   const touched = inverse.touches?.(op.params, state) ?? [];
   const resized = inverse.resizes?.(op.params, state) ?? [];
   const [guard, layout] = await Promise.all([
     touched.length > 0 ? captureOverrideGuard(figmaCtx, touched, inverse.hidden === true) : [],
-    resized.length > 0 ? captureLayoutScope(figmaCtx, resized) : [],
+    resized.length > 0 ? captureLayoutScope(figmaCtx, resized, walks) : [],
   ]);
   return { state, guard, layout };
 };
@@ -2810,11 +2815,12 @@ export const createBatchHandler =
     // A deferred op is captured in phase 2, just before it applies: the earlier ops are what make
     // its target exist, and undo runs in reverse, so the state right before it is the state its
     // undo has to put back.
+    const walks: LayoutWalks = new Map();
     const captured = await Promise.all(
       ops.map(async (op, i) => {
         if (op.deferred) return undefined;
         try {
-          return await captureOp(figmaCtx, op);
+          return await captureOp(figmaCtx, op, walks);
         } catch (err) {
           throw failedBeforeApply(err, `op ${i} (${op.tool}) failed, `);
         }

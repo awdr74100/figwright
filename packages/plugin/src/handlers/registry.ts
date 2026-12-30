@@ -1,3 +1,4 @@
+import { createBatchFonts } from '../batch-fonts.js';
 import { markDevModeWrite, markWriteHandler, type SandboxHandlers } from '../dispatcher.js';
 import { createIdempotencyCache, idempotent } from '../idempotency.js';
 import { withInstanceIdLookup } from '../node-lookup.js';
@@ -170,7 +171,8 @@ const DEV_MODE_WRITES = [
 ] as const;
 
 export const createSandboxHandlers = (figmaApi: typeof figma): SandboxHandlers => {
-  const figmaCtx = withInstanceIdLookup(figmaApi);
+  const fonts = createBatchFonts(figmaApi);
+  const figmaCtx = withInstanceIdLookup(figmaApi, fonts.loadFontAsync);
   const cache = createIdempotencyCache();
 
   const rawWrites: SandboxHandlers = {
@@ -335,10 +337,14 @@ export const createSandboxHandlers = (figmaApi: typeof figma): SandboxHandlers =
   }
   // The writes Dev Mode allows (measured 2026-11-20; it refuses every other one).
   for (const name of DEV_MODE_WRITES) markDevModeWrite(handlers[name]!);
+  const batch = createBatchHandler(figmaCtx, rawWrites);
   handlers.batch = markWriteHandler(
     idempotent(
       cache,
-      runningWrites.track('batch', undoStep(createBatchHandler(figmaCtx, rawWrites))),
+      runningWrites.track(
+        'batch',
+        undoStep(params => fonts.during(async () => batch(params))),
+      ),
     ),
   );
 
