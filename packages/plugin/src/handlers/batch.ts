@@ -2768,6 +2768,17 @@ const undoOp = async (
 };
 
 /**
+ * A failure met before any op ran, saying so: "node … not found" alone left the caller to guess
+ * whether the ops before it had landed. Figma can reject with a bare string (measured: "Unable to
+ * establish connection to Figma after 10 seconds"), which becomes an Error here too.
+ */
+const failedBeforeApply = (err: unknown, which = ''): Error =>
+  new Error(
+    `batch: ${which}nothing was applied: ${err instanceof Error ? err.message : String(err)}`,
+    { cause: err },
+  );
+
+/**
  * Build the batch handler. `apply` is the map of raw write handlers (un-idempotent — the whole
  * batch carries one requestId and is wrapped once at the top level, so each op runs exactly once on
  * replay).
@@ -2785,29 +2796,30 @@ export const createBatchHandler =
     // covers the others — with none deferred, exactly the count it always was. From the first
     // deferred op on, each op is checked again against the file as it stands when it is about to
     // run (below), which is exact without any counting across ops.
-    await refuseEmptiedContainers(
-      figmaCtx,
-      [...ops.entries()].filter(([, op]) => !op.deferred),
-    );
+    try {
+      await refuseEmptiedContainers(
+        figmaCtx,
+        [...ops.entries()].filter(([, op]) => !op.deferred),
+      );
+    } catch (err) {
+      throw failedBeforeApply(err);
+    }
     const firstDeferred = ops.findIndex(op => op.deferred);
 
-    // Phase 1 — capture (read-only). Reads are independent, so resolve them together. A Figma API
-    // can reject with a bare string (measured: "Unable to establish connection to Figma after 10
-    // seconds"); pass that on as an Error that says nothing was applied yet, rather than raw.
+    // Phase 1 — capture (read-only). Reads are independent, so resolve them together.
     // A deferred op is captured in phase 2, just before it applies: the earlier ops are what make
     // its target exist, and undo runs in reverse, so the state right before it is the state its
     // undo has to put back.
-    let captured: (Captured | undefined)[];
-    try {
-      captured = await Promise.all(
-        ops.map(async op => (op.deferred ? undefined : captureOp(figmaCtx, op))),
-      );
-    } catch (err) {
-      if (err instanceof Error) throw err;
-      throw new Error(`batch: capture failed before any op was applied: ${String(err)}`, {
-        cause: err,
-      });
-    }
+    const captured = await Promise.all(
+      ops.map(async (op, i) => {
+        if (op.deferred) return undefined;
+        try {
+          return await captureOp(figmaCtx, op);
+        } catch (err) {
+          throw failedBeforeApply(err, `op ${i} (${op.tool}) failed, `);
+        }
+      }),
+    );
     const flowsBefore = captureFlows(figmaCtx);
 
     // Phase 2 — apply in order; roll back already-applied ops on the first failure.
