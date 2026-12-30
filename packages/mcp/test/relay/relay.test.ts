@@ -1436,6 +1436,27 @@ describe('Relay — batch references and plugins that predate them', () => {
     expect(b.relay.pendingCount()).toBe(0);
   });
 
+  it('sends a reference to a layer inside a clone only to a plugin that has them', async () => {
+    const b = await startRelay();
+    const layer = {
+      ops: [
+        { tool: 'clone_node', params: { nodeId: '1:1' } },
+        { tool: 'group_nodes', params: { nodeIds: ['$0[1:2]', '1:3'] } },
+      ],
+    };
+    const old = await plugin(b.port, '0.8.1');
+    await expect(b.relay.sendRequest('batch', layer, 5000, old.sessionId)).rejects.toThrow(
+      /the Figwright plugin in this file \(v0\.8\.1\) cannot resolve them/,
+    );
+    // That plugin does resolve the references it knows.
+    await b.relay.sendRequest('batch', WITH_REFS, 5000, old.sessionId);
+    expect(old.received).toEqual(['batch']);
+
+    const current = await plugin(b.port, '1.0.0');
+    await b.relay.sendRequest('batch', layer, 5000, current.sessionId);
+    expect(current.received).toEqual(['batch']);
+  });
+
   it('still sends that plugin a batch without references, as it always did', async () => {
     const b = await startRelay();
     const old = await plugin(b.port, '0.7.0');

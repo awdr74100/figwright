@@ -28,7 +28,9 @@ export const batchTool: ToolSpec = {
     'collection → variable → binding) goes in one batch and one undo step. "$N" reads the id the ' +
     'argument asks for (nodeId for parentId / nodeIds, variableId for variableId or an alias id, ' +
     'modeId else defaultModeId for modeId, …); "$N.key" names a result key instead (e.g. ' +
-    '"$0.defaultModeId"). It works in id arguments only, at any depth (boundVariables values, ' +
+    '"$0.defaultModeId"). After a clone_node, "$N[id]" is the copy of the layer `id` inside the ' +
+    'original (id may be "$M", for one an earlier op made), so a cloned row can be edited in the ' +
+    'same batch. It works in id arguments only, at any depth (boundVariables values, ' +
     'reaction destinationId, set_instance_properties keys, an INSTANCE_SWAP value or defaultValue), ' +
     'never in text. ' +
     'Returns { ok, results } with one result per op in order; on failure the error says what was ' +
