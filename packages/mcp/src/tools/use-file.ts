@@ -76,5 +76,19 @@ export const handleUseFile = async (
 
   const sessions: readonly PluginSessionInfo[] = await listSessions();
   const { files } = await handleListFiles(sessions, dispatch);
-  return { bound: getFileTarget(), files };
+  const claim = getFileTarget();
+  // After a panel is reopened the claim still holds the old session id until the next call adopts
+  // the new one, while the list already marks the reopened file. Name the session it marks, so the
+  // answer never pairs a marked file with an id that is no longer connected.
+  const reopened =
+    claim === null || files.some(f => f.sessionId === claim.sessionId)
+      ? undefined
+      : files.find(f => f.bound);
+  return {
+    bound:
+      claim === null || reopened === undefined
+        ? claim
+        : { ...claim, sessionId: reopened.sessionId },
+    files,
+  };
 };

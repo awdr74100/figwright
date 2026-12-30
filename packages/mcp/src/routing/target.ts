@@ -162,6 +162,20 @@ export const runWithTargetScope = <T>(conversation: string | undefined, fn: () =
 
 export const getFileTarget = (): FileTarget | null => readTarget(conversationScope.getStore());
 
+/**
+ * The connected session the claim stands for, or null when there is none: the claimed session
+ * itself or, once its panel was reopened under a new id, the only one with the claimed file name.
+ * That is the session resolveFileTarget would adopt on the next call. Reading it changes nothing.
+ */
+export const claimedSessionId = (sessions: readonly PluginSessionInfo[]): string | null => {
+  const claim = getFileTarget();
+  if (claim === null) return null;
+  if (sessions.some(s => s.id === claim.sessionId)) return claim.sessionId;
+  if (claim.fileName === null) return null;
+  const matches = sessionsMatchingFile(sessions, claim.fileName);
+  return matches.length === 1 ? (matches[0]?.id ?? null) : null;
+};
+
 export const clearFileTarget = (): void => {
   writeTarget(conversationScope.getStore(), null);
 };

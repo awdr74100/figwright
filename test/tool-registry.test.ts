@@ -152,6 +152,20 @@ describe('batchable ops', () => {
     expect(BATCHABLE_TOOLS).not.toContain('batch');
   });
 
+  it('tells the caller about every refusal before it is met', () => {
+    // The refusal arrives after a whole batch was composed, so the batch description names each
+    // refused tool — the delete_* family by its prefix, which is unambiguous.
+    const { description } = ALL_TOOL_SPECS.find(spec => spec.name === 'batch')!;
+    const unnamed = Object.keys(NON_BATCHABLE).filter(
+      name =>
+        !(name.startsWith('delete_') ? /\bdelete_\*/ : new RegExp(`\\b${name}\\b`)).test(
+          description,
+        ),
+    );
+    expect(unnamed).toEqual([]);
+    expect(description).toMatch(/create_component with fromNodeId/);
+  });
+
   it('gives every refusal a reason a caller can act on', () => {
     // The reason is the rejection message the caller reads, not a code comment.
     const thin = Object.entries(NON_BATCHABLE).filter(([, why]) => why.trim().length < 30);

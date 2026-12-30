@@ -2,7 +2,7 @@ import type { ListFilesResult } from '@figwright/shared';
 import { z } from 'zod';
 
 import type { PluginSessionInfo } from '../routing/sessions.js';
-import { getFileTarget } from '../routing/target.js';
+import { claimedSessionId } from '../routing/target.js';
 import type { ToolSpec } from './spec.js';
 
 export const LIST_FILES_TOOL_NAME = 'list_files';
@@ -134,16 +134,18 @@ export const handleListFiles = async (
   sessions: readonly PluginSessionInfo[],
   dispatch: SessionDispatch,
 ): Promise<{ files: ConnectedFile[] }> => {
-  const target = getFileTarget();
   // Sessions arrive newest-activity-first, so the first is the one live routing would pick.
   const routedId = sessions[0]?.id;
 
-  const files: ConnectedFile[] = (await probeSessions(sessions, dispatch)).map(probed => {
+  const probedSessions = await probeSessions(sessions, dispatch);
+  const boundId = claimedSessionId(probedSessions.map(p => p.session));
+
+  const files: ConnectedFile[] = probedSessions.map(probed => {
     const file: ConnectedFile = {
       sessionId: probed.session.id,
       pluginVersion: probed.session.pluginVersion,
       routed: probed.session.id === routedId,
-      bound: probed.session.id === target?.sessionId,
+      bound: probed.session.id === boundId,
       fileKey: probed.fileKey,
       fileName: probed.session.fileName,
       currentPage: probed.currentPage,

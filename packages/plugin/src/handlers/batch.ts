@@ -1576,7 +1576,7 @@ const createComponentInverse: BatchInverse = {
   async capture(figmaCtx, params) {
     if (typeof paramsOf(params).fromNodeId === 'string') {
       throw new Error(
-        'batch/create_component: fromNodeId is not batchable — componentizing a node consumes it and has no faithful inverse',
+        'batch/create_component: fromNodeId is not batchable — componentizing a node consumes it and has no faithful inverse; convert it outside the batch and use its returned nodeId, or create the component empty and build into it',
       );
     }
     return componentCreateInverse.capture(figmaCtx, params);

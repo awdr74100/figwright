@@ -1,6 +1,7 @@
-import type { BatchNodeResult } from '@figwright/shared';
+import type { FindReplaceTextResult, PageRef } from '@figwright/shared';
 
 import type { SandboxToolHandler } from '../dispatcher.js';
+import { pageRefOf } from './place.js';
 import { replaceRange } from './text-edit.js';
 import type { TextLike } from './text-like.js';
 
@@ -20,6 +21,8 @@ export interface FindReplacePlan {
   find: string;
   replace: string;
   caseSensitive: boolean;
+  /** The page searched, when the call named no root. */
+  page: PageRef | undefined;
 }
 
 /**
@@ -44,6 +47,7 @@ export const findReplacePlan = async (
   if (typeof p.replace !== 'string') throw new TypeError(`${where}: replace must be a string`);
 
   let root: BaseNode;
+  let page: PageRef | undefined;
   if (typeof p.root === 'string') {
     const node = await figmaCtx.getNodeByIdAsync(p.root);
     if (node === null || !('findAllWithCriteria' in node)) {
@@ -52,6 +56,7 @@ export const findReplacePlan = async (
     root = node;
   } else {
     root = figmaCtx.currentPage;
+    page = pageRefOf(figmaCtx.currentPage);
   }
 
   const caseSensitive = p.caseSensitive === true;
@@ -68,14 +73,14 @@ export const findReplacePlan = async (
     const haystack = caseSensitive ? text.characters : text.characters.toLowerCase();
     return haystack.includes(needle);
   });
-  return { matches, find: p.find, replace: p.replace, caseSensitive };
+  return { matches, find: p.find, replace: p.replace, caseSensitive, page };
 };
 
 /** Replace a substring across all TEXT nodes under a scope (default current page). */
 export const createFindReplaceTextHandler =
   (figmaCtx: typeof figma): SandboxToolHandler =>
   async params => {
-    const { matches, find, replace, caseSensitive } = await findReplacePlan(
+    const { matches, find, replace, caseSensitive, page } = await findReplacePlan(
       figmaCtx,
       params,
       'find_replace_text',
@@ -97,6 +102,10 @@ export const createFindReplaceTextHandler =
       affected.push(text.id);
     }
 
-    const result: BatchNodeResult = { ok: true, affected };
+    const result: FindReplaceTextResult = {
+      ok: true,
+      affected,
+      ...(page !== undefined && { page }),
+    };
     return result;
   };

@@ -22,13 +22,13 @@ export const createFrameTool: ToolSpec = {
     'whatever its children: pass layoutSizingVertical HUG to fit it to them (layoutSizingHorizontal ' +
     'HUG for the width of a VERTICAL stack). A width or height you pass stays FIXED on its axis ' +
     'unless that axis’s layoutSizing* says otherwise. For a canvas-level grouping container use ' +
-    'create_section instead. Returns { ok, nodeId, name, type, adjusted? } — adjusted names what ' +
+    'create_section instead. Returns { ok, nodeId, name, type, page?, adjusted? } — adjusted names what ' +
     'Figma changed beyond the call (a GRID made to hug turns its FLEX tracks into HUG).',
   inputSchema: z.object({
     parentId: z
       .string()
       .optional()
-      .describe('Container node id to append into; omit for current page'),
+      .describe('Container node id to append into; omit for current page (named in the result)'),
     name: z.string().optional().describe('Frame name'),
     x: z.number().optional(),
     y: z.number().optional(),

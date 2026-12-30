@@ -13,9 +13,12 @@ export const createRectangleTool: ToolSpec = {
     'layers use create_frame; for a bitmap, import_image places one, or set_image_fill puts it ' +
     'into this rectangle (a rounded thumbnail, an avatar). fills, strokes, cornerRadius and ' +
     'layoutSizing* style it in the same call. Returns ' +
-    '{ ok, nodeId, name, type }.',
+    '{ ok, nodeId, name, type, page? }.',
   inputSchema: z.object({
-    parentId: z.string().optional().describe('Container node id; omit for current page'),
+    parentId: z
+      .string()
+      .optional()
+      .describe('Container node id; omit for current page (named in the result)'),
     name: z.string().optional().describe('Layer name'),
     x: z.number().optional().describe('X position in the parent'),
     y: z.number().optional().describe('Y position in the parent'),

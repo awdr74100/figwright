@@ -25,7 +25,7 @@ export const createCreateEllipseHandler =
     if (typeof p.x === 'number') ellipse.x = p.x;
     if (typeof p.y === 'number') ellipse.y = p.y;
 
-    await placeNode(figmaCtx, ellipse, p.parentId, 'create_ellipse');
+    const placed = await placeNode(figmaCtx, ellipse, p.parentId, 'create_ellipse');
     await applyInitialProps(figmaCtx, ellipse, params as Record<string, unknown>, 'create_ellipse');
 
     const result: CreateResult = {
@@ -33,6 +33,7 @@ export const createCreateEllipseHandler =
       nodeId: ellipse.id,
       name: ellipse.name,
       type: ellipse.type,
+      ...placed,
     };
     return result;
   };
