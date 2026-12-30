@@ -121,6 +121,43 @@ describe('get_reactions handler over a subtree', () => {
     expect(await handler({ root: '9:9' })).toEqual({ nodes: [] });
   });
 
+  // Reading a deleted node throws, so nothing may be read again once the walk has passed it.
+  it('reads each node’s reactions once, as the walk reaches it', async () => {
+    let reads = 0;
+    const counted = {
+      id: '5:1',
+      type: 'FRAME',
+      name: 'Counted',
+      get reactions() {
+        reads += 1;
+        return [click('2:1')];
+      },
+    };
+    const scan = createGetReactionsHandler({
+      currentPage: { children: [counted] },
+    } as unknown as typeof figma);
+    expect(((await scan({})) as ScanReactionsResult).nodes).toHaveLength(1);
+    expect(reads).toBe(1);
+  });
+
+  it('stops reading past what one result can carry, and still counts every match', async () => {
+    const url = `https://e.dev/${'x'.repeat(1_000_000)}`;
+    const heavy = Array.from({ length: 14 }, (_, i) => ({
+      id: `6:${i}`,
+      type: 'FRAME',
+      name: 'Heavy',
+      reactions: [{ trigger: { type: 'ON_CLICK' }, actions: [{ type: 'URL', url }] }],
+    }));
+    const scan = createGetReactionsHandler({
+      currentPage: { children: heavy },
+    } as unknown as typeof figma);
+    const { matchCount, nodes } = (await scan({})) as ScanReactionsResult;
+    expect(matchCount).toBe(14);
+    expect(nodes.map(n => n.nodeId)).toEqual(heavy.slice(0, nodes.length).map(n => n.id));
+    expect(nodes.length).toBeGreaterThan(9);
+    expect(nodes.length).toBeLessThan(14);
+  });
+
   it('refuses nodeId together with root', async () => {
     await expect(handler({ nodeId: '1:2', root: '1:4' })).rejects.toThrow(/not both/);
   });

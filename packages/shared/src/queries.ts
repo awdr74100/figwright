@@ -455,8 +455,13 @@ export const GetReactionsResultSchema = z.object({
 });
 export type GetReactionsResult = z.infer<typeof GetReactionsResultSchema>;
 
-/** The same read over a subtree: the nodes that have reactions, in document order. */
+/**
+ * The same read over a subtree: the nodes that have reactions, in document order. `note` and
+ * `matchCount` as in NodeListResultSchema: only when they do not all fit in one result.
+ */
 export const ScanReactionsResultSchema = z.object({
+  note: z.string().optional(),
+  matchCount: z.number().int().nonnegative().optional(),
   nodes: z.array(
     z.object({
       nodeId: z.string(),

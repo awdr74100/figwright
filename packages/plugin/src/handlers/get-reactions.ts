@@ -7,6 +7,7 @@ import type {
 } from '@figwright/shared';
 
 import type { SandboxToolHandler } from '../dispatcher.js';
+import { resultCharBudget } from '../serializer.js';
 import { collectMatches, resolveScope } from '../traverse.js';
 
 // Reactions are copied whole, not field by field. `get_reactions` output is exactly what
@@ -33,33 +34,45 @@ const serializeReaction = (reaction: Reaction): SerializedReaction => {
   };
 };
 
-const hasReactions = (node: BaseNode): node is BaseNode & { reactions: readonly Reaction[] } =>
-  'reactions' in node && Array.isArray((node as { reactions?: unknown }).reactions);
+/** Read once: the getter is native and builds a fresh array each time. */
+const reactionsOf = (node: BaseNode): readonly Reaction[] => {
+  const reactions = 'reactions' in node ? (node as { reactions?: unknown }).reactions : undefined;
+  return Array.isArray(reactions) ? (reactions as readonly Reaction[]) : [];
+};
+
+/**
+ * Every node in scope that has reactions, in document order. Each is read as the walk reaches it:
+ * the walk hands the thread back between slices, and a node deleted meanwhile throws when read.
+ * Past the size one result can carry, the rest are only counted.
+ */
+const scanReactions = async (
+  figmaCtx: typeof figma,
+  root: unknown,
+): Promise<ScanReactionsResult> => {
+  const budget = resultCharBudget();
+  const nodes: ScanReactionsResult['nodes'] = [];
+  const matches = await collectMatches(await resolveScope(figmaCtx, root), node => {
+    const reactions = reactionsOf(node);
+    if (reactions.length === 0) return false;
+    if (budget.used <= budget.limit) {
+      const entry = {
+        nodeId: node.id,
+        name: node.name,
+        reactions: reactions.map(serializeReaction),
+      };
+      nodes.push(entry);
+      budget.used += JSON.stringify(entry).length + 1;
+    }
+    return true;
+  });
+  return nodes.length === matches.length ? { nodes } : { matchCount: matches.length, nodes };
+};
 
 export const createGetReactionsHandler =
   (figmaCtx: typeof figma): SandboxToolHandler =>
   async params => {
     const { nodeId, root } = (params ?? {}) as { nodeId?: unknown; root?: unknown };
-    if (nodeId === undefined) {
-      const matches = await collectMatches(
-        await resolveScope(figmaCtx, root),
-        node => hasReactions(node) && node.reactions.length > 0,
-      );
-      const scan: ScanReactionsResult = {
-        nodes: matches.flatMap(node =>
-          hasReactions(node)
-            ? [
-                {
-                  nodeId: node.id,
-                  name: node.name,
-                  reactions: node.reactions.map(serializeReaction),
-                },
-              ]
-            : [],
-        ),
-      };
-      return scan;
-    }
+    if (nodeId === undefined) return scanReactions(figmaCtx, root);
     if (root !== undefined) {
       throw new TypeError('get_reactions: pass nodeId (one node) or root (its subtree), not both');
     }
@@ -67,8 +80,7 @@ export const createGetReactionsHandler =
       throw new TypeError('get_reactions: nodeId must be a string');
     }
     const node = await figmaCtx.getNodeByIdAsync(nodeId);
-    const reactions =
-      node !== null && hasReactions(node) ? node.reactions.map(serializeReaction) : [];
+    const reactions = node === null ? [] : reactionsOf(node).map(serializeReaction);
     const result: GetReactionsResult = { nodeId, reactions };
     return result;
   };
