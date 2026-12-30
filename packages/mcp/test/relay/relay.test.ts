@@ -491,6 +491,35 @@ describe('Relay hello loop', () => {
     ws.close();
   });
 
+  it('says a write a plugin took may still be running, and only then', async () => {
+    const b = await startRelay();
+    // Never sent to a plugin: nothing is running anywhere.
+    await expect(b.relay.sendRequest('batch', { requestId: 'r0' }, 40)).rejects.toMatchObject({
+      message: 'plugin request timeout (method=batch)',
+    });
+
+    const ws = await connect(b.port);
+    ws.send(
+      encodeEnvelope(
+        createRequest({
+          id: 'h1',
+          sessionId: newId(),
+          method: SystemMethod.Hello,
+          params: helloParams(),
+        }),
+      ),
+    );
+    await nextMessage(ws);
+    // The plugin receives both and answers neither.
+    await expect(b.relay.sendRequest('batch', { requestId: 'r1' }, 40)).rejects.toThrow(
+      /^plugin request timeout \(method=batch\)\. The write was not cancelled/,
+    );
+    await expect(b.relay.sendRequest('get_pages', {}, 40)).rejects.toMatchObject({
+      message: 'plugin request timeout (method=get_pages)',
+    });
+    ws.close();
+  });
+
   it('says nothing about skew for a current plugin', async () => {
     // The warning only means anything if it stays quiet when there is nothing to warn about.
     const b = await startRelay();
