@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 
+import { createCreateEllipseHandler } from '../../src/handlers/create-ellipse.js';
 import { createCreateRectangleHandler } from '../../src/handlers/create-rectangle.js';
 import { placeNode } from '../../src/handlers/place.js';
 
@@ -51,12 +52,40 @@ describe('placeNode', () => {
     expect(node.remove).toHaveBeenCalledOnce();
   });
 
+  // Measured in FigJam: looking up an id the file does not have can time out instead of answering
+  // null, and the create that failed on it left its rectangle on the page.
+  it('removes the new node when the parent lookup fails, and passes the reason on', async () => {
+    const node = newNode();
+    const reason = new Error('Unable to establish connection to Figma after 10 seconds');
+    const ctx = {
+      ...ctxWith({}),
+      getNodeByIdAsync: async () => {
+        throw reason;
+      },
+    } as unknown as typeof figma;
+    await expect(placeNode(ctx, node, '7:7', 'create_x')).rejects.toBe(reason);
+    expect(node.remove).toHaveBeenCalledOnce();
+  });
+
   it('removes the new node when the parent refuses it, naming why', async () => {
     const node = newNode();
     await expect(placeNode(ctxWith({ '5:5': refusing }), node, '5:5', 'create_x')).rejects.toThrow(
       'create_x: in appendChild: Cannot move node. A COMPONENT_SET node cannot have children of type other than COMPONENT (the new layer was removed)',
     );
     expect(node.remove).toHaveBeenCalledOnce();
+  });
+
+  it.each([
+    ['create_rectangle', createCreateRectangleHandler],
+    ['create_ellipse', createCreateEllipseHandler],
+  ])('%s passes the page on to its caller', async (_tool, create) => {
+    const shape = { id: '9:2', name: '', type: 'X', resize: vi.fn<() => void>() };
+    const ctx = {
+      ...ctxWith({}),
+      createRectangle: () => shape,
+      createEllipse: () => shape,
+    } as unknown as typeof figma;
+    expect(await create(ctx)({})).toMatchObject({ page: { id: '0:1', name: 'Page 1' } });
   });
 
   it('leaves no rectangle behind when create_rectangle is refused by its parent', async () => {

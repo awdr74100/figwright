@@ -24,7 +24,7 @@ export const createConnectorTool: ToolSpec = {
     'FigJam: ELBOWED, no start cap, an ARROW_LINES ' +
     'end, weight 4. text labels it in FigJam’s caption face (Inter Medium) and names the layer ' +
     'after it; set_text rewrites it later. FigJam only: Figma Design and Dev Mode have no ' +
-    'connectors. Returns { ok, nodeId, name, type }.',
+    'connectors. Returns { ok, nodeId, name, type, page? } — page when it went on the page.',
   inputSchema: z.object({
     connectorStart: connectorEndpointSchema,
     connectorEnd: connectorEndpointSchema,

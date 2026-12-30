@@ -164,6 +164,15 @@ export const BatchNodeResultSchema = z.object({
 export type BatchNodeResult = z.infer<typeof BatchNodeResultSchema>;
 
 /**
+ * Result of find_replace_text. `page` is the page it searched, given only when the call named no
+ * root and the current page was used — with nothing affected too, which is how a wrong page looks.
+ */
+export const FindReplaceTextResultSchema = BatchNodeResultSchema.extend({
+  page: PageRefSchema.optional(),
+});
+export type FindReplaceTextResult = z.infer<typeof FindReplaceTextResultSchema>;
+
+/**
  * Result of resize_nodes. `affected` lists only the nodes that ended at exactly the requested size;
  * a node Figma sized differently — a min/max bound held it, or it sits inside an instance and kept
  * the size its main component gives it — is listed in `adjusted` with the size it actually has and

@@ -248,7 +248,9 @@ export const createCreateVectorHandler =
       await applyInitialProps(figmaCtx, vector, params as Record<string, unknown>, tool);
     } catch (error) {
       // A vector Figma refused to draw (bad path data, a malformed network) is not left behind.
-      vector.remove();
+      // placeNode has already removed one it could not place, and removing it again throws over the
+      // reason.
+      if (!vector.removed) vector.remove();
       throw error;
     }
     const result: CreateResult = {
