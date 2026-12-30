@@ -19,11 +19,14 @@ export const createTextTool: ToolSpec = {
     'overflow. width / height cannot be combined with a layoutSizing* HUG / FILL on the same axis, ' +
     'which sizes it instead. textAutoResize / textTruncation / maxLines go on after the ' +
     'layoutSizing*, so where they disagree the mode wins — as it would set afterwards. Returns ' +
-    '{ ok, nodeId, name, type, width, height, adjusted? } — the size the text came out at, and ' +
+    '{ ok, nodeId, name, type, width, height, page?, adjusted? } — the size the text came out at, and ' +
     'what did not land as asked (as set_text_properties reports it).',
   inputSchema: z.object({
     characters: z.string().describe('Text content'),
-    parentId: z.string().optional().describe('Container node id; omit for current page'),
+    parentId: z
+      .string()
+      .optional()
+      .describe('Container node id; omit for current page (named in the result)'),
     x: z.number().optional().describe('X position in the parent'),
     y: z.number().optional().describe('Y position in the parent'),
     ...initialTextShape,

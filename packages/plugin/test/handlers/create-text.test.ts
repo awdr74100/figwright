@@ -40,7 +40,7 @@ const fakeFigma = (
 describe('create_text handler', () => {
   it('loads the font, sets characters/size, and appends to the page', async () => {
     const text = makeText();
-    const currentPage = { appendChild: vi.fn<(n: unknown) => void>() };
+    const currentPage = { id: '0:1', name: 'Page 1', appendChild: vi.fn<(n: unknown) => void>() };
     const loadFontAsync = vi.fn<() => Promise<void>>(async () => {});
     const handler = createCreateTextHandler(
       fakeFigma(text, currentPage, loadFontAsync, { '2:1': text }),
@@ -54,6 +54,7 @@ describe('create_text handler', () => {
     expect(result).toEqual({
       ok: true,
       nodeId: '2:1',
+      page: { id: '0:1', name: 'Page 1' },
       name: 'Text',
       type: 'TEXT',
       width: 40,

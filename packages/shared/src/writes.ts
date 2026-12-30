@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { SerializedMeasurementSchema } from './queries.js';
 import {
   FlowStartingPointSchema,
+  PageRefSchema,
   SerializedAnnotationSchema,
   SerializedScene3dSchema,
   SerializedTransform3dSchema,
@@ -101,12 +102,16 @@ export const ApplyAnimationStyleResultSchema = z.object({
 });
 export type ApplyAnimationStyleResult = z.infer<typeof ApplyAnimationStyleResultSchema>;
 
-/** Result of a node-creation write (create_frame / …): the new node's id + identity. */
+/**
+ * Result of a node-creation write (create_frame / …): the new node's id + identity. `page` is the
+ * page it landed on, given only when the call named no parent and the current page was used.
+ */
 export const CreateResultSchema = z.object({
   ok: z.literal(true),
   nodeId: z.string(),
   name: z.string(),
   type: z.string(),
+  page: PageRefSchema.optional(),
 });
 export type CreateResult = z.infer<typeof CreateResultSchema>;
 
@@ -157,6 +162,15 @@ export const BatchNodeResultSchema = z.object({
   affected: z.array(z.string()),
 });
 export type BatchNodeResult = z.infer<typeof BatchNodeResultSchema>;
+
+/**
+ * Result of find_replace_text. `page` is the page it searched, given only when the call named no
+ * root and the current page was used — with nothing affected too, which is how a wrong page looks.
+ */
+export const FindReplaceTextResultSchema = BatchNodeResultSchema.extend({
+  page: PageRefSchema.optional(),
+});
+export type FindReplaceTextResult = z.infer<typeof FindReplaceTextResultSchema>;
 
 /**
  * Result of resize_nodes. `affected` lists only the nodes that ended at exactly the requested size;

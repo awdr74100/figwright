@@ -16,10 +16,13 @@ export const createShapeTool: ToolSpec = {
     '(the inner ring as a share of the outer, above 0 and up to 1 — 1 is a regular polygon of twice the points; default 0.38). For rectangles and ellipses ' +
     'use create_rectangle / create_ellipse; to cut or merge shapes use boolean_nodes; for ' +
     'arbitrary vector artwork import_svg. fills, strokes and layoutSizing* style it in the same ' +
-    'call. Returns { ok, nodeId, name, type }.',
+    'call. Returns { ok, nodeId, name, type, page? }.',
   inputSchema: z.object({
     shape: z.enum(['LINE', 'POLYGON', 'STAR']).describe('Which shape to create'),
-    parentId: z.string().optional().describe('Container node id; omit for current page'),
+    parentId: z
+      .string()
+      .optional()
+      .describe('Container node id; omit for current page (named in the result)'),
     name: z.string().optional().describe('Layer name'),
     x: z.number().optional().describe('X position in the parent'),
     y: z.number().optional().describe('Y position in the parent'),
