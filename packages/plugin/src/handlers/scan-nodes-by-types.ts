@@ -1,4 +1,5 @@
 import type { SandboxToolHandler } from '../dispatcher.js';
+import { rereadIfChanged } from '../reread.js';
 import { resultCharBudget, serializeFlatNodes, toNodeListResult } from '../serializer.js';
 import { collectMatches, resolveScope } from '../traverse.js';
 
@@ -14,8 +15,10 @@ export const createScanNodesByTypesHandler =
       throw new TypeError('scan_nodes_by_types: types must be a non-empty string[]');
     }
     const types = new Set(p.types as readonly string[]);
-    const scope = await resolveScope(figmaCtx, p.root);
+    return rereadIfChanged(async () => {
+      const scope = await resolveScope(figmaCtx, p.root);
 
-    const matches = await collectMatches(scope, node => types.has(node.type));
-    return toNodeListResult(matches, await serializeFlatNodes(matches, resultCharBudget()));
+      const matches = await collectMatches(scope, node => types.has(node.type));
+      return toNodeListResult(matches, await serializeFlatNodes(matches, resultCharBudget()));
+    });
   };

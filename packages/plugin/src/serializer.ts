@@ -36,6 +36,7 @@ import { readGridTrackSizes } from './grid-tracks.js';
 import { textHostOf } from './handlers/text-sublayer.js';
 import { boundingBoxOf, orientationOf } from './orientation.js';
 import { cssProgressiveBlurLayers } from './progressive-blur.js';
+import { readErrorOf } from './reread.js';
 import { readScene3d, readTransform3d } from './transform3d.js';
 import { flattenForest } from './traverse.js';
 
@@ -1151,11 +1152,15 @@ const resolveMainComponent = async (
 };
 
 export const serializeFlat = async (node: SceneNode): Promise<SerializedNode> => {
-  const out = serializeFlatSync(node);
-  const mainComponent = await resolveMainComponent(node);
-  if (mainComponent !== undefined) out.mainComponent = mainComponent;
-  await inheritRepeat(node, out);
-  return out;
+  try {
+    const out = serializeFlatSync(node);
+    const mainComponent = await resolveMainComponent(node);
+    if (mainComponent !== undefined) out.mainComponent = mainComponent;
+    await inheritRepeat(node, out);
+    return out;
+  } catch (error) {
+    throw readErrorOf(node, error);
+  }
 };
 
 /** Main-component lookups allowed in flight at once; past this the oldest is awaited first. */

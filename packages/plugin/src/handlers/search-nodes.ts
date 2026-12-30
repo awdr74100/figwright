@@ -1,4 +1,5 @@
 import type { SandboxToolHandler } from '../dispatcher.js';
+import { rereadIfChanged } from '../reread.js';
 import { resultCharBudget, serializeFlatNodes, toNodeListResult } from '../serializer.js';
 import { collectMatches, resolveScope } from '../traverse.js';
 
@@ -18,14 +19,16 @@ export const createSearchNodesHandler =
 
     const needle = typeof p.name === 'string' ? p.name.toLowerCase() : null;
     const wantType = typeof p.type === 'string' ? p.type : null;
-    const scope = await resolveScope(figmaCtx, p.root);
+    return rereadIfChanged(async () => {
+      const scope = await resolveScope(figmaCtx, p.root);
 
-    // Type first: `name` is a native getter, and a node the type already excludes need not pay it.
-    const matches = await collectMatches(
-      scope,
-      node =>
-        (wantType === null || node.type === wantType) &&
-        (needle === null || node.name.toLowerCase().includes(needle)),
-    );
-    return toNodeListResult(matches, await serializeFlatNodes(matches, resultCharBudget()));
+      // Type first: `name` is a native getter, and a node the type already excludes need not pay it.
+      const matches = await collectMatches(
+        scope,
+        node =>
+          (wantType === null || node.type === wantType) &&
+          (needle === null || node.name.toLowerCase().includes(needle)),
+      );
+      return toNodeListResult(matches, await serializeFlatNodes(matches, resultCharBudget()));
+    });
   };

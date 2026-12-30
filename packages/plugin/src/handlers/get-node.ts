@@ -1,6 +1,7 @@
 import type { GetNodeResult, SerializedNode } from '@figwright/shared';
 
 import type { SandboxToolHandler } from '../dispatcher.js';
+import { rereadIfChanged } from '../reread.js';
 import { resultCharBudget, serializeTrees, treeTooLargeError } from '../serializer.js';
 
 const isSceneNode = (node: BaseNode): node is SceneNode =>
@@ -19,9 +20,11 @@ export const createGetNodeHandler =
     if (typeof nodeId !== 'string') {
       throw new TypeError('get_node: nodeId must be a string');
     }
-    const node = await figmaCtx.getNodeByIdAsync(nodeId);
-    const result: GetNodeResult = {
-      node: node !== null && isSceneNode(node) ? await serializeWithin(node) : null,
-    };
-    return result;
+    return rereadIfChanged(async () => {
+      const node = await figmaCtx.getNodeByIdAsync(nodeId);
+      const result: GetNodeResult = {
+        node: node !== null && isSceneNode(node) ? await serializeWithin(node) : null,
+      };
+      return result;
+    });
   };
