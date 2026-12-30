@@ -12,7 +12,19 @@ export const getReactionsTool: ToolSpec = {
     'actions — navigate to a node, open an overlay, open a URL, back/close, set a variable or ' +
     'variable mode, control media, or a conditional block. Every field Figma holds is returned, ' +
     "including each action's transition and easing, so the output can be handed back to " +
-    'set_reactions unchanged to reproduce the reactions exactly.',
-  inputSchema: z.object({ nodeId: z.string().describe('Figma node id to read reactions from') }),
+    'set_reactions unchanged to reproduce the reactions exactly. ' +
+    'Without nodeId, returns every node in a subtree that has reactions, as { nodes: [{ nodeId, ' +
+    'name, reactions }] } — one call to check how a whole prototype is wired. Scope it with root (a ' +
+    'node id); defaults to the current page.',
+  inputSchema: z.object({
+    nodeId: z
+      .string()
+      .describe('Figma node id to read reactions from; omit to scan a subtree instead')
+      .optional(),
+    root: z
+      .string()
+      .describe('Node id to scope the scan; omit for the current page. Not with nodeId')
+      .optional(),
+  }),
   kind: 'read',
 };

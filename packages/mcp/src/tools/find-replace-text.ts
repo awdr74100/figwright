@@ -11,12 +11,17 @@ export const findReplaceTextTool: ToolSpec = {
     'searched — scan_text_nodes lists those, and set_text edits one). Without root the whole current ' +
     'page is searched; matching is case-insensitive unless caseSensitive is true. Only the matched ' +
     'text changes: every other run keeps its styling, and each replacement takes the style of the ' +
-    'text it replaces. Fonts are loaded before each edit. Returns { ok, affected } — the text node ' +
-    'ids changed.',
+    'text it replaces. Fonts are loaded before each edit. Returns { ok, affected, page? } — the ' +
+    'text node ids changed and, without root, the page searched.',
   inputSchema: z.object({
     find: z.string().describe('Substring to find (non-empty)'),
     replace: z.string().describe('Replacement string'),
-    root: z.string().optional().describe('Optional node id to scope the search (default: page)'),
+    root: z
+      .string()
+      .optional()
+      .describe(
+        'Optional node id to scope the search (default: current page, named in the result)',
+      ),
     caseSensitive: z.boolean().optional().describe('Match case (default false)'),
   }),
   kind: 'write',

@@ -438,7 +438,7 @@ describe('batch handler', () => {
           { tool: 'create_component', params: { fromNodeId: '1:1' } },
         ],
       }),
-    ).rejects.toThrow(/fromNodeId is not batchable/);
+    ).rejects.toThrow(/fromNodeId is not batchable.*outside the batch.*create the component empty/);
     expect(store.get('1:1')).toMatchObject({ name: 'A' }); // first op never applied
   });
 

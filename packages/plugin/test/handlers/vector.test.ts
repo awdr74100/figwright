@@ -119,14 +119,18 @@ describe('create_vector', () => {
   const setup = () => {
     const log: string[] = [];
     const vector = fakeVector(log);
-    const page = { appendChild: vi.fn<(n: unknown) => void>(() => log.push('append')) };
+    const page = {
+      id: '0:1',
+      name: 'Page 1',
+      appendChild: vi.fn<(n: unknown) => void>(() => log.push('append')),
+    };
     const ctx = ctxWith({}, { createVector: () => vector, currentPage: page });
     return { log, vector, ctx };
   };
 
   it('places the drawing’s origin first, then draws any SVG syntax in Figma’s dialect', async () => {
     const t = setup();
-    await createCreateVectorHandler(t.ctx)({
+    const result = await createCreateVectorHandler(t.ctx)({
       x: 40,
       y: 8,
       vectorPaths: [{ windingRule: 'NONE', data: 'M2 2h20a2 2 0 0 1 2 2' }],
@@ -136,6 +140,7 @@ describe('create_vector', () => {
       expect.stringMatching(/^paths=M 2 2 L 22 2 C 23\.104569 2 24 2\.895431 24 4$/),
       'append',
     ]);
+    expect(result).toMatchObject({ page: { id: '0:1', name: 'Page 1' } });
   });
 
   it('names a path Figma could not read, and leaves nothing behind', async () => {
@@ -145,6 +150,23 @@ describe('create_vector', () => {
     ).rejects.toThrow(/vectorPaths\[0\]\.data is not valid SVG path data: expected a number/);
     // Refused before the vector exists.
     expect(t.log).toEqual([]);
+  });
+
+  // Measured: a second remove() throws "The node with id … does not exist", which hid the reason.
+  it('says why a vector could not be placed, removing it once', async () => {
+    const t = setup();
+    let removed = false;
+    Object.defineProperty(t.vector, 'removed', { get: () => removed });
+    t.vector.remove = vi.fn<() => void>(() => {
+      if (removed) throw new Error('in remove: The node with id "1:1" does not exist');
+      removed = true;
+    });
+    await expect(
+      createCreateVectorHandler(t.ctx)({
+        parentId: '9999:9',
+        vectorPaths: [{ windingRule: 'NONZERO', data: 'M 0 0 L 10 0' }],
+      }),
+    ).rejects.toThrow(/parent 9999:9 not found/);
   });
 
   it('removes a vector Figma refused to draw', async () => {

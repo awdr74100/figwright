@@ -8,7 +8,10 @@ interface Entry {
 }
 
 export interface IdempotencyCache {
-  /** Run fn unless this requestId already produced a result within the TTL; then replay it. */
+  /**
+   * Run fn unless this requestId already produced a result within the TTL; then replay it. While fn
+   * is still running, the same requestId waits for that run instead of starting another.
+   */
   run(requestId: string | undefined, fn: () => unknown | Promise<unknown>): Promise<unknown>;
   size(): number;
 }
@@ -16,13 +19,16 @@ export interface IdempotencyCache {
 /**
  * Dedupe write side-effects across retries. The server reuses one requestId for all retries of a
  * logical tool call (our resilience layer retries on transport errors), so a replayed write must
- * not apply twice — it returns the original result instead.
+ * not apply twice — it returns the original result instead. That holds for one still running too: a
+ * leader handing over the port makes a follower send its call again within a second, and a batch
+ * mid-way then (measured) was applied twice over.
  */
 export const createIdempotencyCache = (
   ttlMs: number = DEFAULT_IDEMPOTENCY_TTL_MS,
   now: () => number = Date.now,
 ): IdempotencyCache => {
   const map = new Map<string, Entry>();
+  const running = new Map<string, Promise<unknown>>();
 
   const prune = (): void => {
     const cutoff = now() - ttlMs;
@@ -36,10 +42,19 @@ export const createIdempotencyCache = (
       if (requestId === undefined) return fn(); // no key → no dedup
       const hit = map.get(requestId);
       if (hit !== undefined && now() - hit.ts < ttlMs) return hit.result;
-      const result = await fn();
-      map.set(requestId, { result, ts: now() });
-      prune();
-      return result;
+      const inFlight = running.get(requestId);
+      if (inFlight !== undefined) return inFlight;
+      const run = (async () => fn())();
+      running.set(requestId, run);
+      try {
+        const result = await run;
+        map.set(requestId, { result, ts: now() });
+        prune();
+        return result;
+      } finally {
+        // A run that failed is not remembered: the next call with its requestId tries again.
+        running.delete(requestId);
+      }
     },
     size: () => map.size,
   };

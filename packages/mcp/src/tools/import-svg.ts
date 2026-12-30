@@ -12,11 +12,14 @@ export const importSvgTool: ToolSpec = {
     'markup string (read it from the project asset, or inline it). The frame defaults to the SVG ' +
     'intrinsic size unless width/height are given. For raster photos (PNG / JPG) use import_image, ' +
     'or set_image_fill to fill an existing layer, instead; when a matching icon component already exists, create_instance it rather than re-pasting ' +
-    'the SVG. Returns { ok, nodeId, name, type }.',
+    'the SVG. Returns { ok, nodeId, name, type, page? }.',
   inputSchema: z.object({
     svg: z.string().describe('Raw SVG markup, e.g. "<svg …>…</svg>"'),
     name: z.string().optional().describe('Optional name for the new node'),
-    parentId: z.string().optional().describe('Parent node id (default: current page)'),
+    parentId: z
+      .string()
+      .optional()
+      .describe('Parent node id (default: current page, named in the result)'),
     x: z.number().optional(),
     y: z.number().optional(),
     width: z.number().min(0).optional().describe('Override width (default: SVG intrinsic width)'),
