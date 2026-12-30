@@ -453,7 +453,7 @@ describe('batch handler', () => {
           { tool: 'rename_node', params: { nodeId: 'missing', name: 'x' } },
         ],
       }),
-    ).rejects.toThrow(/node missing not found/);
+    ).rejects.toThrow(/op 1 \(rename_node\) failed, nothing was applied: .*node missing not found/);
     expect(store.get('1:1')).toMatchObject({ name: 'A' }); // first op never applied
   });
 
@@ -1054,7 +1054,9 @@ describe('batch handler', () => {
           { tool: 'reparent_nodes', params: { nodeIds: ['b'], newParentId: 'T' } },
         ],
       }),
-    ).rejects.toThrow(/op 0 \(reparent_nodes\), op 1 \(reparent_nodes\) would empty GROUP G/);
+    ).rejects.toThrow(
+      /nothing was applied: .*op 0 \(reparent_nodes\), op 1 \(reparent_nodes\) would empty GROUP G/,
+    );
     expect(target.appendChild).not.toHaveBeenCalled();
     expect(store.get('a')).toMatchObject({ parent: group });
   });
@@ -1144,8 +1146,12 @@ describe('batch handler', () => {
     });
     await expect(failure).rejects.toBeInstanceOf(Error);
     await expect(failure).rejects.toThrow(
-      /capture failed before any op was applied: Unable to establish connection/,
+      /op 1 \(rename_node\) failed, nothing was applied: Unable to establish connection/,
     );
+    // What it wraps is where the editor's own refusal is looked for (withEditorContext).
+    await expect(failure).rejects.toMatchObject({
+      cause: 'Unable to establish connection to Figma after 10 seconds',
+    });
     expect(store.get('1:1')).toMatchObject({ name: 'A' });
   });
 
