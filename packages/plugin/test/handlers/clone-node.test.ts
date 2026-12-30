@@ -32,6 +32,55 @@ describe('clone_node handler', () => {
     expect(result).toEqual({ ok: true, nodeId: '1:9', name: 'Box', type: 'RECTANGLE' });
   });
 
+  describe('cloning the same node again', () => {
+    const setup = () => {
+      let next = 0;
+      const lookup: Record<string, unknown> = {};
+      const children: { id: string }[] = [];
+      const parent = {
+        id: '1:0',
+        children,
+        insertChild: (index: number, n: { id: string }) => {
+          const from = children.indexOf(n);
+          if (from !== -1) children.splice(from, 1);
+          children.splice(index, 0, n);
+        },
+      };
+      const make = (id: string): { id: string } => {
+        const node = { id, parent, clone: () => make(`c${(next += 1)}`) };
+        lookup[id] = node;
+        return node;
+      };
+      children.push(make('A'), make('B'));
+      const handler = createCloneNodeHandler(fakeFigma(lookup));
+      const clone = async (...ids: string[]) => {
+        // eslint-disable-next-line no-await-in-loop -- the order they are made in is the point
+        for (const nodeId of ids) await handler({ nodeId });
+      };
+      return { children, clone, order: () => children.map(n => n.id).join(' ') };
+    };
+
+    it('keeps the copies in the order they were made', async () => {
+      const t = setup();
+      await t.clone('A', 'A', 'A');
+      expect(t.order()).toBe('A c1 c2 c3 B');
+    });
+
+    it('goes past a copy of a copy, which stays beside the one it came from', async () => {
+      const t = setup();
+      await t.clone('A', 'A', 'c1', 'A');
+      expect(t.order()).toBe('A c1 c3 c2 c4 B');
+    });
+
+    it('stops at any other layer, so a copy moved elsewhere draws nothing after it', async () => {
+      const t = setup();
+      await t.clone('A');
+      t.children.push(t.children.splice(1, 1)[0]!); // A B c1
+      await t.clone('A');
+      expect(t.order()).toBe('A c2 B c1');
+    });
+  });
+
   it('puts the copy of a detached node on the current page', async () => {
     const copy = { id: '1:9', name: 'Box', type: 'RECTANGLE' };
     const currentPage = { appendChild: vi.fn<(n: unknown) => void>() };
