@@ -1,4 +1,5 @@
 import { TimeSlice } from './cooperative.js';
+import { readErrorOf } from './reread.js';
 
 const isSceneNode = (node: BaseNode): node is SceneNode =>
   node.type !== 'DOCUMENT' && node.type !== 'PAGE';
@@ -80,7 +81,12 @@ export const flattenForest = async (roots: readonly SceneNode[]): Promise<FlatFo
     const index = forest.nodes.length;
     forest.nodes.push(node);
     forest.parents.push(parent);
-    const children = childrenOf(node);
+    let children: readonly SceneNode[] | null;
+    try {
+      children = childrenOf(node);
+    } catch (error) {
+      throw readErrorOf(node, error);
+    }
     forest.hasChildren.push(children !== null);
     if (children !== null) {
       for (let i = children.length - 1; i >= 0; i -= 1) {
