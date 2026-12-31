@@ -33,12 +33,14 @@ export const PluginToolCallSchema = z.object({
 export const PluginToolResultSchema = z.object({
   ...baseFields,
   kind: z.literal('tool-result'),
+  writeRequestId: z.string().optional(),
   result: z.unknown().optional(),
 });
 
 export const PluginToolErrorSchema = z.object({
   ...baseFields,
   kind: z.literal('tool-error'),
+  writeRequestId: z.string().optional(),
   code: z.string(),
   message: z.string(),
 });
@@ -69,6 +71,7 @@ export class PluginToolFailure extends Error {
   constructor(
     readonly code: string,
     message: string,
+    readonly writePending = false,
   ) {
     super(message);
     this.name = 'PluginToolFailure';
@@ -87,10 +90,15 @@ export const createToolCall = (input: {
   ...(input.params === undefined ? {} : { params: input.params }),
 });
 
-export const createToolResult = (input: { id: string; result?: unknown }): PluginToolResult => ({
+export const createToolResult = (input: {
+  id: string;
+  result?: unknown;
+  writeRequestId?: string;
+}): PluginToolResult => ({
   tag: PLUGIN_BRIDGE_TAG,
   kind: 'tool-result',
   id: input.id,
+  ...(input.writeRequestId === undefined ? {} : { writeRequestId: input.writeRequestId }),
   ...(input.result === undefined ? {} : { result: input.result }),
 });
 
@@ -98,10 +106,12 @@ export const createToolError = (input: {
   id: string;
   code: string;
   message: string;
+  writeRequestId?: string;
 }): PluginToolError => ({
   tag: PLUGIN_BRIDGE_TAG,
   kind: 'tool-error',
   id: input.id,
+  ...(input.writeRequestId === undefined ? {} : { writeRequestId: input.writeRequestId }),
   code: input.code,
   message: input.message,
 });

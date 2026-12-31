@@ -120,3 +120,20 @@ describe('buildDiagnosticBundle', () => {
     expect(bundle.versions.editorType).toBeNull();
   });
 });
+
+it('keeps dispatch order and recovery evidence when a late completion moves to the front', () => {
+  const state = baseState([
+    {
+      id: 'slow',
+      method: 'batch',
+      startedAt: 1000,
+      status: 'ok',
+      writeId: 'write-1',
+      recovered: true,
+    },
+    { id: 'fast', method: 'ping', startedAt: 2000, status: 'ok' },
+  ]);
+  const bundle = JSON.parse(buildDiagnosticBundle(state, context, meta));
+  expect(bundle.calls.map((call: { method: string }) => call.method)).toEqual(['batch', 'ping']);
+  expect(bundle.calls[0]).toMatchObject({ writeId: 'write-1', recovered: true });
+});

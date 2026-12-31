@@ -25,7 +25,7 @@ import {
   SystemMethod,
   versionLabel,
   isWriteCall,
-  TIMED_OUT_WRITE_NOTE,
+  timedOutWriteNote,
 } from '@figwright/shared';
 import { WebSocketServer, type WebSocket } from 'ws';
 
@@ -216,7 +216,7 @@ export class Relay {
           reject(
             new Error(
               `plugin request timeout (method=${method})${notice === null ? '' : ` — ${notice}`}` +
-                (stillRunning ? `. ${TIMED_OUT_WRITE_NOTE}` : ''),
+                (stillRunning ? `. ${timedOutWriteNote(params)}` : ''),
             ),
           );
         }, timeoutMs);

@@ -18,7 +18,11 @@ import {
   SystemMethod,
 } from '@figwright/shared';
 
-import { PluginToolFailure } from '../../protocol/bridge.js';
+import {
+  PluginToolFailure,
+  type PluginToolResult,
+  type PluginToolError,
+} from '../../protocol/bridge.js';
 import { extractNodeIds } from './node-ids.js';
 import { summarizePayload } from './payload.js';
 import {
@@ -438,6 +442,9 @@ export class RelayClient {
         id,
         method,
         startedAt: Date.now(),
+        ...(typeof (params as { requestId?: unknown } | null)?.requestId === 'string'
+          ? { writeId: (params as { requestId: string }).requestId }
+          : {}),
         request: summarizePayload(params),
         nodeIds: extractNodeIds(params),
       }),
@@ -473,9 +480,25 @@ export class RelayClient {
       // the message still spelled it out, which is how the server ended up prefixing it twice.
       const code = err instanceof PluginToolFailure ? err.code : ErrorCode.Internal;
       this.opts.log(`[relay-client] tool handler threw for ${method}: ${message}`);
-      this.settle(id, 'error', { error: message });
+      this.settle(id, err instanceof PluginToolFailure && err.writePending ? 'waiting' : 'error', {
+        error: message,
+      });
       ws.send(encodeEnvelope(createError({ id, sessionId, code, message })));
       this.heartbeat?.notifyReceived();
+    }
+  }
+
+  /** A late sandbox reply updates the panel, never sends a second response to the caller. */
+  recordLateWrite(reply: PluginToolResult | PluginToolError): void {
+    if (reply.writeRequestId === undefined) return;
+    for (const entry of this.state.activity) {
+      if (entry.writeId !== reply.writeRequestId || entry.status !== 'waiting') continue;
+      this.settle(entry.id, reply.kind === 'tool-result' ? 'ok' : 'error', {
+        recovered: true,
+        ...(reply.kind === 'tool-result'
+          ? { payload: summarizePayload(reply.result), nodeIds: extractNodeIds(reply.result) }
+          : { error: reply.message }),
+      });
     }
   }
 

@@ -117,9 +117,12 @@ export const dispatchSandboxMessage = async (input: DispatchInput): Promise<Disp
     };
   }
 
+  const requestId = (params as { requestId?: unknown } | null)?.requestId;
+  const receipt =
+    isWriteHandler(handler) && typeof requestId === 'string' ? { writeRequestId: requestId } : {};
   try {
     const result = await handler(params);
-    return { kind: 'reply', reply: createToolResult({ id, result }) };
+    return { kind: 'reply', reply: createToolResult({ id, result, ...receipt }) };
   } catch (err) {
     const raised = err instanceof Error ? err.message : String(err);
     log(`[sandbox] handler ${method} threw: ${raised}`);
@@ -130,6 +133,7 @@ export const dispatchSandboxMessage = async (input: DispatchInput): Promise<Disp
       kind: 'reply',
       reply: createToolError({
         id,
+        ...receipt,
         ...toolErrorOf(
           withEditorContext(
             err,

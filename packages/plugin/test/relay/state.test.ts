@@ -50,12 +50,18 @@ describe('recordCallStart', () => {
     for (let i = 0; i < ACTIVITY_LIMIT + 5; i++) state = started(state, { id: `req-${i}` });
 
     expect(state.totalCalls).toBe(ACTIVITY_LIMIT + 5);
-    expect(state.activity).toHaveLength(ACTIVITY_LIMIT);
+    expect(state.activity).toHaveLength(ACTIVITY_LIMIT + 5);
   });
 
-  it('drops the oldest call once the list is full', () => {
+  it('keeps unresolved calls while limiting completed history', () => {
     let state = initialRelayState();
-    for (let i = 0; i < ACTIVITY_LIMIT + 1; i++) state = started(state, { id: `req-${i}` });
+    state = started(state, { id: 'slow-write' });
+    for (let i = 0; i < ACTIVITY_LIMIT + 1; i++) {
+      state = started(state, { id: `req-${i}` });
+      state = apply(state, recordCallEnd(state, { id: `req-${i}`, status: 'ok', settledAt: 2000 }));
+    }
+    expect(entryOf(state, 'slow-write')?.status).toBe('pending');
+    expect(state.activity).toHaveLength(ACTIVITY_LIMIT + 1);
 
     expect(entryOf(state, 'req-0')).toBeUndefined();
     expect(entryOf(state, `req-${ACTIVITY_LIMIT}`)).toBeDefined();
@@ -148,7 +154,7 @@ describe('recordCallEnd', () => {
   it('still counts a failure whose row has been dropped', () => {
     let state = initialRelayState();
     state = started(state, { id: 'old' });
-    for (let i = 0; i < ACTIVITY_LIMIT; i++) state = started(state, { id: `req-${i}` });
+    state = { ...state, activity: [] };
 
     const settled = apply(
       state,
@@ -157,5 +163,64 @@ describe('recordCallEnd', () => {
 
     expect(entryOf(settled, 'old')).toBeUndefined();
     expect(settled.failedCalls).toBe(1);
+  });
+});
+
+describe('late write outcomes', () => {
+  it('keeps waiting writes visible, clears the timeout on success, and settles only once', () => {
+    let state = started(initialRelayState(), { writeId: 'stable-write' });
+    state = apply(
+      state,
+      recordCallEnd(state, { id: 'req-1', status: 'waiting', settledAt: 2000, error: 'timeout' }),
+    );
+    for (let i = 0; i < ACTIVITY_LIMIT + 1; i++) {
+      state = started(state, { id: `read-${i}` });
+      state = apply(
+        state,
+        recordCallEnd(state, { id: `read-${i}`, status: 'ok', settledAt: 3000 }),
+      );
+    }
+    expect(entryOf(state, 'req-1')).toMatchObject({ status: 'waiting', writeId: 'stable-write' });
+    expect(state.failedCalls).toBe(0);
+    state = apply(
+      state,
+      recordCallEnd(state, {
+        id: 'req-1',
+        status: 'ok',
+        settledAt: 4000,
+        recovered: true,
+        payload: payload(),
+      }),
+    );
+    // The completed entry is now subject to the completed history limit.
+    expect(state.activity).toHaveLength(ACTIVITY_LIMIT);
+    expect(state.failedCalls).toBe(0);
+  });
+
+  it('does not overwrite a recovered success or count a terminal failure twice', () => {
+    let state = started(initialRelayState());
+    state = apply(
+      state,
+      recordCallEnd(state, { id: 'req-1', status: 'waiting', settledAt: 2000, error: 'timeout' }),
+    );
+    state = apply(
+      state,
+      recordCallEnd(state, { id: 'req-1', status: 'ok', settledAt: 3000, recovered: true }),
+    );
+    expect(entryOf(state, 'req-1')).not.toHaveProperty('error');
+    state = apply(
+      state,
+      recordCallEnd(state, { id: 'req-1', status: 'waiting', settledAt: 2000, error: 'timeout' }),
+    );
+    expect(entryOf(state, 'req-1')).toMatchObject({
+      status: 'ok',
+      recovered: true,
+      durationMs: 2000,
+    });
+    state = started(state, { id: 'bad' });
+    const failure = { id: 'bad', status: 'error' as const, settledAt: 4000 };
+    state = apply(state, recordCallEnd(state, failure));
+    state = apply(state, recordCallEnd(state, failure));
+    expect(state.failedCalls).toBe(1);
   });
 });

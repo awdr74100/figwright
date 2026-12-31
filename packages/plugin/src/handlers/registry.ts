@@ -298,6 +298,10 @@ export const createSandboxHandlers = (figmaApi: typeof figma): SandboxHandlers =
   const runningWrites = createRunningWrites();
   const handlers: SandboxHandlers = {
     ping: createPingHandler(figmaCtx, runningWrites.list),
+    get_write_status: params => {
+      const p = params as { writeId: string; includeResult?: boolean };
+      return cache.status(p.writeId, p.includeResult);
+    },
     get_selection: createGetSelectionHandler(figmaCtx),
     get_document: createGetDocumentHandler(figmaCtx),
     get_node: createGetNodeHandler(figmaCtx),
@@ -332,7 +336,7 @@ export const createSandboxHandlers = (figmaApi: typeof figma): SandboxHandlers =
   const undoStep = createUndoSteps(figmaApi);
   for (const name of Object.keys(rawWrites)) {
     handlers[name] = markWriteHandler(
-      idempotent(cache, runningWrites.track(name, undoStep(rawWrites[name]!))),
+      idempotent(cache, runningWrites.track(name, undoStep(rawWrites[name]!)), name),
     );
   }
   // The writes Dev Mode allows (measured 2026-11-20; it refuses every other one).
@@ -345,6 +349,7 @@ export const createSandboxHandlers = (figmaApi: typeof figma): SandboxHandlers =
         'batch',
         undoStep(params => fonts.during(async () => batch(params))),
       ),
+      'batch',
     ),
   );
 

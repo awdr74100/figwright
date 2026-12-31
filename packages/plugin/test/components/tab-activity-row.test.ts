@@ -91,8 +91,8 @@ describe('TabActivityRow', () => {
   });
 
   describe('duration', () => {
-    it('renders nothing until the call settles', () => {
-      expect(mountRow({ status: 'pending' }).text()).not.toContain('ms');
+    it('shows elapsed seconds while the call is running', () => {
+      expect(mountRow({ status: 'pending', startedAt: Date.now() - 5000 }).text()).toContain('5s');
     });
 
     it('mutes a fast call', () => {
@@ -124,9 +124,11 @@ describe('TabActivityRow', () => {
     });
 
     it('also carries it as a hover title on the age', () => {
-      const title = mountRow({ startedAt }).find('[title]').attributes('title');
+      const titles = mountRow({ startedAt })
+        .findAll('[title]')
+        .map(element => element.attributes('title'));
 
-      expect(title).toBe('14:22:01');
+      expect(titles).toContain('14:22:01');
     });
   });
 
@@ -280,5 +282,29 @@ describe('TabActivityRow', () => {
 
       expect(reveal).toHaveBeenCalledWith(['1:1']);
     });
+  });
+});
+
+describe('write recovery presentation', () => {
+  it('shows a timeout as unresolved, not a failed write', () => {
+    const wrapper = mountRow({
+      status: 'waiting',
+      writeId: 'stable-id',
+      error: 'timeout',
+      durationMs: 1000,
+    });
+    expect(wrapper.text()).toContain('Awaiting result');
+    expect(wrapper.text()).toContain('Copy write ID');
+    expect(wrapper.find('.lucide-x').exists()).toBe(false);
+    expect(wrapper.text()).not.toContain('Error');
+    wrapper.unmount();
+  });
+
+  it('does not claim a recovered result was delivered to the model', () => {
+    const wrapper = mountRow({ status: 'ok', recovered: true, payload: payload() });
+    expect(wrapper.text()).toContain('Late result');
+    expect(wrapper.text()).toContain('Recovered result');
+    expect(wrapper.text()).not.toContain('Payload → LLM');
+    wrapper.unmount();
   });
 });

@@ -45,7 +45,7 @@ Everything runs on your machine: the server, the relay, and the plugin. Your des
 ## Why Figwright
 
 - **Not gated**: the official Dev Mode MCP is behind a paid Dev Mode seat. Figwright runs on the free tier.
-- **Bidirectional**: not read-only. **147 tools** span reading _and_ writing the canvas, so an agent can both implement designs and build them.
+- **Bidirectional**: not read-only. **148 tools** span reading _and_ writing the canvas, so an agent can both implement designs and build them.
 - **Provider-first codegen**: Figwright detects your real stack (framework + styling system) and reuses your existing components, tokens, and icons, instead of emitting generic markup you have to rewrite.
 - **One agent per file**: several agents can work at once, each claiming its own open Figma file. Switching tabs no longer sends one agent's edits into another's design — see [working across files](#faq).
 - **Open & extensible**: the read/write workflows ship as installable [skills](#skills) you can adopt or fork.
@@ -135,7 +135,7 @@ npx skills add https://github.com/awdr74100/figwright/tree/main/skills/figma-cod
 
 ## Tools
 
-Figwright exposes **147 MCP tools** in three groups:
+Figwright exposes **148 MCP tools** in three groups:
 
 - **Read**: selection, document and node inspection, styles, variables, components, fonts, prototype reactions and flows, motion (animation) state, screenshots, original image-fill assets, PDF export, and video export of animated frames (MP4 / GIF / WebM); plus `list_files` / `use_file` for working across more than one open Figma file at once.
 - **Write**: create and edit frames, text, shapes (lines, polygons, stars, boolean operations, flattening), FigJam connectors, auto-layout, alignment and distribution, effects, images (as a new layer or into an existing layer's fill), styles (including their documentation links), variables (including their descriptions, scopes and publishing, importing a team library's variables and styles, and switching a frame to a mode such as Dark), components (including authoring their boolean/text/instance-swap properties and their documentation: description and documentation link), Dev Mode annotations, their categories and measurements, pages, prototype reactions and flows, Motion animations (keyframes, animation-style presets, timelines), 3D transforms (turning a layer in depth, and the perspective a frame gives its children), and Figma Draw (vector paths drawn and edited point by point from any SVG path data, outlined strokes, repeat groups, text on a path, brush / dynamic / variable-width strokes, pattern fills); plus a `batch` tool to apply many edits at once.
@@ -143,6 +143,18 @@ Figwright exposes **147 MCP tools** in three groups:
 
 > [!TIP]
 > Your MCP client lists every tool at connect time, which is always the authoritative, up-to-date catalog.
+
+## Recovering a timed-out write
+
+A timeout ends the wait, not the edit. A batch may still be creating nodes after the caller receives an error. The error now includes a stable write ID:
+
+```json
+{ "writeId": "<ID from the timeout>", "includeResult": true }
+```
+
+Pass these arguments to `get_write_status` on the **same file** (`use_file` if needed). It reports `running`, `succeeded`, `failed`, or `unknown`; a successful record can return the original result, including created node IDs and each batch outcome. Querying never repeats the edit. A failed write can have partial effects, so inspect the affected nodes before retrying.
+
+Records are local to the plugin session and expire **60 seconds after completion**; failure diagnostics also retain at most 256 records. `unknown` can mean expiry, a restarted plugin, or the wrong file. It is not proof that nothing changed. Older plugins answer `METHOD_NOT_FOUND`: wait for `ping.runningWrites` to clear, then inspect the file.
 
 ## Plugin
 
@@ -155,6 +167,8 @@ The Figma-side plugin isn't a black box. It shows every call as it happens, lets
 <p align="center">
   <sub><b>Activity</b>: every call, with timing and a jump to the nodes it touched · <b>Payload</b>: exactly what the model received · <b>Debug</b>: health, versions, and a one-click diagnostic bundle</sub>
 </p>
+
+The Activity tab keeps running calls visible, even when later calls fill its history. A timed-out write stays amber until the sandbox answers; its late result replaces the waiting state and can be inspected or revealed on the canvas. Filter by **All**, **Running**, or **Needs attention**, and show 50, 100, or all retained completed calls. The most recent 100 completions are retained alongside every unresolved call.
 
 And it follows your Figma theme, light or dark.
 

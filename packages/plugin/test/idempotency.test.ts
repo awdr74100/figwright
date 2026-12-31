@@ -92,3 +92,79 @@ describe('idempotent wrapper', () => {
     expect(applied).toHaveBeenCalledTimes(2);
   });
 });
+
+describe('write status', () => {
+  it('keeps an active write past the TTL, then returns its exact result until expiry', async () => {
+    let clock = 0;
+    const cache = createIdempotencyCache(100, () => clock);
+    let finish!: (value: unknown) => void;
+    const result = { results: [{ nodeId: '1:2' }], partial: false };
+    const run = cache.run(
+      'w',
+      () =>
+        new Promise(resolve => {
+          finish = resolve;
+        }),
+      'batch',
+    );
+    clock = 1000;
+    expect(cache.status('w')).toMatchObject({ status: 'running', runningMs: 1000 });
+    finish(result);
+    await run;
+    expect(cache.status('w')).not.toHaveProperty('result');
+    expect(cache.status('w', true)).toMatchObject({
+      status: 'succeeded',
+      result,
+      durationMs: 1000,
+      expiresAt: 1100,
+    });
+    clock = 1099;
+    expect(cache.status('w', true)).toHaveProperty('result', result);
+    clock = 1100;
+    expect(cache.status('w')).toMatchObject({
+      status: 'unknown',
+      note: expect.stringContaining('does not prove'),
+    });
+    expect(cache.size()).toBe(0);
+  });
+
+  it('records failure without blocking the existing retry behavior', async () => {
+    const cache = createIdempotencyCache();
+    const write = vi
+      .fn<() => Promise<{ ok: boolean }>>()
+      .mockRejectedValueOnce(new Error('partially applied'))
+      .mockResolvedValue({ ok: true });
+    await expect(cache.run('w', write, 'batch')).rejects.toThrow('partially applied');
+    expect(cache.status('w')).toMatchObject({
+      status: 'failed',
+      error: 'partially applied',
+      note: expect.stringContaining('partial'),
+    });
+    await cache.run('w', write, 'batch');
+    expect(cache.status('w', true)).toMatchObject({ status: 'succeeded', result: { ok: true } });
+    expect(write).toHaveBeenCalledTimes(2);
+  });
+
+  it('bounds failure diagnostics and expires them on reads even without subsequent writes', async () => {
+    let clock = 0;
+    const cache = createIdempotencyCache(100, () => clock);
+    await Promise.allSettled(
+      Array.from({ length: 257 }, (_, i) =>
+        cache.run(String(i), () => {
+          throw new Error('no');
+        }),
+      ),
+    );
+    expect(cache.status('0')).toHaveProperty('status', 'unknown');
+    expect(cache.status('256')).toHaveProperty('status', 'failed');
+    clock = 100;
+    expect(cache.status('256')).toHaveProperty('status', 'unknown');
+  });
+
+  it('does not mistake another plugin session for proof of nonexecution', () => {
+    expect(createIdempotencyCache().status('w')).toMatchObject({
+      status: 'unknown',
+      note: expect.stringContaining('different file'),
+    });
+  });
+});

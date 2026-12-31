@@ -16,7 +16,7 @@ import {
 } from '@figwright/shared';
 import { describe, expect, it, vi } from 'vitest';
 
-import { PluginToolFailure } from '../../protocol/bridge.js';
+import { createToolResult, createToolError, PluginToolFailure } from '../../protocol/bridge.js';
 import { RelayClient, type WebSocketCtor } from '../../ui/relay/client.js';
 import { ACTIVITY_LIMIT } from '../../ui/relay/state.js';
 
@@ -722,6 +722,48 @@ describe('RelayClient', () => {
     expect(client.getState().activity[0]?.status).toBe('error');
     expect(client.getState().activity[0]?.payload).toBeUndefined();
   });
+
+  it.each(['ok', 'error'] as const)(
+    'records a late %s without sending a second wire response',
+    async outcome => {
+      const { client, live } = await connectWithLiveSocket(async () => {
+        throw new PluginToolFailure(ErrorCode.Timeout, 'wait ended', true);
+      });
+      live.fireReceive(
+        createRequest({
+          id: 'late',
+          sessionId: client.sessionId,
+          method: 'batch',
+          params: { requestId: 'stable' },
+        }),
+      );
+      await new Promise(resolve => setTimeout(resolve, 5));
+      expect(client.getState().activity[0]).toMatchObject({ status: 'waiting', writeId: 'stable' });
+      expect(client.getState().failedCalls).toBe(0);
+      const responses = live.sent.length;
+      const reply =
+        outcome === 'ok'
+          ? createToolResult({
+              id: 'bridge-id',
+              writeRequestId: 'stable',
+              result: { nodeId: '1:2' },
+            })
+          : createToolError({
+              id: 'bridge-id',
+              writeRequestId: 'stable',
+              code: ErrorCode.Internal,
+              message: 'partly applied',
+            });
+      client.recordLateWrite(reply);
+      client.recordLateWrite(reply);
+      expect(live.sent).toHaveLength(responses);
+      expect(client.getState().activity[0]).toMatchObject({ status: outcome, recovered: true });
+      expect(client.getState().failedCalls).toBe(outcome === 'error' ? 1 : 0);
+      expect(client.getState().activity[0]?.nodeIds).toEqual(
+        outcome === 'ok' ? ['1:2'] : undefined,
+      );
+    },
+  );
 
   it('records a throwing tool call as an error with its message', async () => {
     const { client, live } = await connectWithLiveSocket(async () => {
