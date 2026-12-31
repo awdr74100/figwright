@@ -15,17 +15,20 @@ export type RelayStatus = 'idle' | 'connecting' | 'connected' | 'reconnecting' |
 export type ToolHandler = (method: string, params: unknown) => Promise<unknown>;
 
 /** Most-recent tool calls kept in memory for the UI Activity tab. */
-export const ACTIVITY_LIMIT = 30;
+export const ACTIVITY_LIMIT = 100;
 
-export type ActivityStatus = 'pending' | 'ok' | 'error';
+export type ActivityStatus = 'pending' | 'waiting' | 'ok' | 'error';
 
 export interface ActivityEntry {
   /** Request id of the originating tool call. */
   id: string;
   method: string;
+  writeId?: string;
   startedAt: number;
   status: ActivityStatus;
   durationMs?: number;
+  /** The sandbox answered after the caller stopped waiting. */
+  recovered?: boolean;
   error?: string;
   /** Snapshot of the call's request params (see payload.ts) — what we were asked to do. */
   request?: ActivityPayload;
@@ -71,7 +74,7 @@ export interface RelayClientState {
    * `activity`, so the two stay comparable once the recent list is capped.
    */
   failedCalls: number;
-  /** Recent tool calls, most-recent-first, capped at ACTIVITY_LIMIT. */
+  /** All unresolved calls plus ACTIVITY_LIMIT completed calls, most-recent-first. */
   activity: readonly ActivityEntry[];
 }
 
@@ -94,6 +97,7 @@ export const initialRelayState = (): RelayClientState => ({
 export interface CallStart {
   id: string;
   method: string;
+  writeId?: string;
   startedAt: number;
   request?: ActivityPayload;
   nodeIds?: readonly string[];
@@ -107,12 +111,22 @@ export interface CallEnd {
   payload?: ActivityPayload;
   /** Ids the _result_ named, folded in on top of those the params already carried. */
   nodeIds?: readonly string[];
+  recovered?: boolean;
 }
 
+/** Keep every unresolved call; the limit is only for completed history. */
+const trimActivity = (entries: readonly ActivityEntry[]): readonly ActivityEntry[] => {
+  let completed = 0;
+  return entries.filter(entry => isActiveCall(entry) || ++completed <= ACTIVITY_LIMIT);
+};
+
+export const isActiveCall = (entry: ActivityEntry): boolean =>
+  entry.status === 'pending' || entry.status === 'waiting';
+
 /**
- * Record a call that just started: it goes to the front of the recent list, the oldest falls off
- * the end, and the lifetime total goes up. The total is counted here rather than derived from the
- * list so it stays honest once the list has rolled over.
+ * Record a call that just started: it goes to the front of the recent list, and the lifetime total
+ * goes up. The total is counted here rather than derived from the list so it stays honest once the
+ * list has rolled over.
  */
 export const recordCallStart = (
   state: RelayClientState,
@@ -123,12 +137,13 @@ export const recordCallStart = (
     method: call.method,
     startedAt: call.startedAt,
     status: 'pending',
+    ...(call.writeId === undefined ? {} : { writeId: call.writeId }),
     ...(call.request === undefined ? {} : { request: call.request }),
     ...(call.nodeIds === undefined || call.nodeIds.length === 0 ? {} : { nodeIds: call.nodeIds }),
   };
   return {
     totalCalls: state.totalCalls + 1,
-    activity: [entry, ...state.activity].slice(0, ACTIVITY_LIMIT),
+    activity: trimActivity([entry, ...state.activity]),
   };
 };
 
@@ -140,20 +155,33 @@ export const recordCallStart = (
 export const recordCallEnd = (
   state: RelayClientState,
   call: CallEnd,
-): Partial<RelayClientState> => ({
-  ...(call.status === 'error' ? { failedCalls: state.failedCalls + 1 } : {}),
-  activity: state.activity.map(entry => {
+): Partial<RelayClientState> => {
+  const previous = state.activity.find(entry => entry.id === call.id);
+  // A late reply or a second timeout must not overwrite an already recorded terminal outcome.
+  if (previous !== undefined && !isActiveCall(previous)) return {};
+  const activity = state.activity.map(entry => {
     if (entry.id !== call.id) return entry;
-    // Params first, then anything new the result named — de-duped, so a call that both targets and
-    // returns the same node lists it once.
     const nodeIds = [...new Set([...(entry.nodeIds ?? []), ...(call.nodeIds ?? [])])];
-    return {
+    const updated: ActivityEntry = {
       ...entry,
       status: call.status,
       durationMs: call.settledAt - entry.startedAt,
+      ...(call.recovered === true ? { recovered: true } : {}),
       ...(call.error === undefined ? {} : { error: call.error }),
       ...(call.payload === undefined ? {} : { payload: call.payload }),
       ...(nodeIds.length === 0 ? {} : { nodeIds }),
     };
-  }),
-});
+    if (call.status === 'ok') delete updated.error;
+    return updated;
+  });
+  // A newly completed long write belongs to recent history, even after hundreds of faster reads.
+  const completed = activity.find(entry => entry.id === call.id && !isActiveCall(entry));
+  return {
+    ...(call.status === 'error' ? { failedCalls: state.failedCalls + 1 } : {}),
+    activity: trimActivity(
+      completed === undefined
+        ? activity
+        : [completed, ...activity.filter(entry => entry.id !== call.id)],
+    ),
+  };
+};

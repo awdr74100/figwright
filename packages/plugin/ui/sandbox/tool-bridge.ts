@@ -3,18 +3,14 @@
  * a bridge message the sandbox can execute, and resolves once the matching reply comes back.
  */
 
-import {
-  ErrorCode,
-  getToolBudget,
-  isWriteCall,
-  newId,
-  TIMED_OUT_WRITE_NOTE,
-} from '@figwright/shared';
+import { ErrorCode, getToolBudget, isWriteCall, newId, timedOutWriteNote } from '@figwright/shared';
 
 import {
   createToolCall,
   isPluginBridgeMessage,
   type PluginBridgeMessage,
+  type PluginToolResult,
+  type PluginToolError,
   PluginToolFailure,
 } from '../../protocol/bridge.js';
 import type { ToolHandler } from '../relay/state.js';
@@ -32,6 +28,7 @@ export type SubscribeFn = (cb: (raw: unknown) => void) => () => void;
 
 export interface ToolBridgeOptions {
   timeoutMs?: number;
+  onLateWrite?: (reply: PluginToolResult | PluginToolError) => void;
   log?: (msg: string) => void;
   postMessage?: PostMessageFn;
   subscribe?: SubscribeFn;
@@ -62,6 +59,7 @@ export const createToolBridge = (opts: ToolBridgeOptions = {}): ToolBridge => {
     if (raw.kind === 'tool-call') return;
     const entry = pending.get(raw.id);
     if (entry === undefined) {
+      if (raw.writeRequestId !== undefined) opts.onLateWrite?.(raw);
       log(`[tool-bridge] orphan ${raw.kind} for id=${raw.id}`);
       return;
     }
@@ -83,7 +81,18 @@ export const createToolBridge = (opts: ToolBridgeOptions = {}): ToolBridge => {
       const timer = setTimeout(() => {
         pending.delete(id);
         const message = `sandbox tool timeout (method=${method})`;
-        if (LIBRARY_IMPORT_TOOLS.has(method)) {
+        if (isWriteCall(params)) {
+          const foreground = LIBRARY_IMPORT_TOOLS.has(method)
+            ? 'Figma may defer library resolution in a background file. Bring the target file to the foreground. '
+            : '';
+          reject(
+            new PluginToolFailure(
+              ErrorCode.Timeout,
+              `${message}. ${foreground}${timedOutWriteNote(params)}`,
+              true,
+            ),
+          );
+        } else if (LIBRARY_IMPORT_TOOLS.has(method)) {
           reject(
             new PluginToolFailure(
               ErrorCode.Timeout,
@@ -92,8 +101,6 @@ export const createToolBridge = (opts: ToolBridgeOptions = {}): ToolBridge => {
                 'The import may still complete after this timeout.',
             ),
           );
-        } else if (isWriteCall(params)) {
-          reject(new PluginToolFailure(ErrorCode.Timeout, `${message}. ${TIMED_OUT_WRITE_NOTE}`));
         } else {
           reject(new Error(message));
         }

@@ -7,6 +7,7 @@ import { createHostYield, parseHostYield } from '../../protocol/host-yield.js';
 import { RelayClient } from '../relay/client.js';
 import { buildDiagnosticBundle } from '../relay/diagnostics.js';
 import type { RelayClientState } from '../relay/state.js';
+import { isActiveCall } from '../relay/state.js';
 import { onSandboxContext, onSandboxMessage, postToSandbox } from '../sandbox/messaging.js';
 import { createToolBridge } from '../sandbox/tool-bridge.js';
 
@@ -46,7 +47,10 @@ export const useRelaySession = (appVersion: string): RelaySession => {
     clientVersion: appVersion,
     log: msg => console.log(msg),
   });
-  const bridge = createToolBridge({ log: msg => console.log(msg) });
+  const bridge = createToolBridge({
+    log: msg => console.log(msg),
+    onLateWrite: reply => client.recordLateWrite(reply),
+  });
   client.setToolHandler(bridge.handler);
 
   const state = ref<RelayClientState>(client.getState());
@@ -144,7 +148,7 @@ export const useRelaySession = (appVersion: string): RelaySession => {
     context,
     // Derived here rather than in the panel: "the agent is working" is a fact about the session, and
     // more than one piece of chrome reads it.
-    busy: computed(() => state.value.activity.some(e => e.status === 'pending')),
+    busy: computed(() => state.value.activity.some(isActiveCall)),
     sessionId: client.sessionId,
     buildDiagnostics: () =>
       buildDiagnosticBundle(state.value, context.value, {

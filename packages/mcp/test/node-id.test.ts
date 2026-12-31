@@ -94,6 +94,7 @@ describe('normalizeIdArgs', () => {
       variableId: 'VariableID:1:23',
       componentKey: 'a1b2c3d4',
       propertyId: 'Show Icon#12:5',
+      writeId: '123-456',
     };
     expect(normalizeIdArgs(args)).toBe(args); // untouched, same reference
   });
@@ -115,6 +116,7 @@ describe('normalizeIdArgs', () => {
     // classified: either a canvas node id (listed in STRING_ID_FIELDS) or a non-canvas id
     // namespace (allowlisted below, never URL-pasteable). Nested ids stay out of scope by design.
     const NON_CANVAS_ID_FIELDS = new Set([
+      'writeId', // idempotency receipt, never a canvas node
       'styleId', // shared-style ids (S:…)
       'variableId', // variable ids (VariableID:…)
       'collectionId', // variable-collection ids

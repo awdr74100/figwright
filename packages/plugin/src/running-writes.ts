@@ -3,6 +3,7 @@ import type { SandboxToolHandler } from './dispatcher.js';
 /** A write the sandbox has started and not finished. */
 export interface RunningWrite {
   tool: string;
+  writeId?: string;
   /** How long it has been running, in ms. */
   runningMs: number;
 }
@@ -20,11 +21,16 @@ export interface RunningWrites {
  * so a file read in between looked settled and was not. This is what tells the two apart.
  */
 export const createRunningWrites = (now: () => number = Date.now): RunningWrites => {
-  const running = new Map<symbol, { tool: string; startedAt: number }>();
+  const running = new Map<symbol, { tool: string; startedAt: number; writeId?: string }>();
   return {
     track: (tool, handler) => async params => {
       const write = Symbol(tool);
-      running.set(write, { tool, startedAt: now() });
+      const requestId = (params as { requestId?: unknown } | null)?.requestId;
+      running.set(write, {
+        tool,
+        startedAt: now(),
+        ...(typeof requestId === 'string' ? { writeId: requestId } : {}),
+      });
       try {
         return await handler(params);
       } finally {
@@ -32,6 +38,10 @@ export const createRunningWrites = (now: () => number = Date.now): RunningWrites
       }
     },
     list: () =>
-      [...running.values()].map(({ tool, startedAt }) => ({ tool, runningMs: now() - startedAt })),
+      [...running.values()].map(({ tool, startedAt, writeId }) => {
+        const entry: RunningWrite = { tool, runningMs: now() - startedAt };
+        if (writeId !== undefined) entry.writeId = writeId;
+        return entry;
+      }),
   };
 };

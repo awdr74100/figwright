@@ -79,6 +79,7 @@ import { getStylesTool } from './get-styles.js';
 import { getVariableDefsTool } from './get-variable-defs.js';
 import { getVectorTool } from './get-vector.js';
 import { getViewportTool } from './get-viewport.js';
+import { getWriteStatusTool } from './get-write-status.js';
 import { groupNodesTool } from './group-nodes.js';
 import { iconMapTool } from './icon-map.js';
 import { importImageTool } from './import-image.js';
@@ -167,6 +168,7 @@ import { useFileTool } from './use-file.js';
 const DECLARED_TOOL_SPECS: readonly ToolSpec[] = [
   // Reads
   pingTool,
+  getWriteStatusTool,
   getSelectionTool,
   getDocumentTool,
   getNodeTool,

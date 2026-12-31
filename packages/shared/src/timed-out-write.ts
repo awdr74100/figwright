@@ -17,3 +17,15 @@ export const TIMED_OUT_WRITE_NOTE =
   'plugin.runningWrites no longer lists it, then read the file to see what it left. If it stays ' +
   'listed for minutes while the file no longer changes, it is stuck: ask the user to close the ' +
   'Figwright plugin in Figma and open it again, which ends it and keeps what it had applied.';
+
+/** The stable id survives transport retries; a status query is a read, never a replay. */
+export const timedOutWriteNote = (params: unknown): string => {
+  const requestId = (params as { requestId?: unknown } | null)?.requestId;
+  return typeof requestId === 'string'
+    ? `The write was not cancelled. Recover its outcome on this same file with get_write_status(${JSON.stringify({ writeId: requestId, includeResult: true })}). ` +
+        'While running, wait and query again; do not repeat the write. A failed write may have partial effects. ' +
+        'Completed records last 60 seconds in this plugin session. Unknown does not mean nothing was applied: read the affected nodes. ' +
+        'If the plugin does not support get_write_status, use ping.runningWrites then read the file. ' +
+        'If it stays running for minutes without progress, closing and reopening the plugin ends it and keeps changes already applied.'
+    : TIMED_OUT_WRITE_NOTE;
+};

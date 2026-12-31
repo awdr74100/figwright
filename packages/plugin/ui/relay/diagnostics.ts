@@ -67,19 +67,23 @@ export const buildDiagnosticBundle = (
       reconnectCount: state.reconnectCount,
       totalCalls: state.totalCalls,
     },
-    // Activity is most-recent-first; reverse so the bundle reads as the sequence that happened.
-    calls: state.activity.toReversed().map(e => {
-      const call: Record<string, unknown> = {
-        method: e.method,
-        status: e.status,
-        startedAt: new Date(e.startedAt).toISOString(),
-      };
-      if (e.durationMs !== undefined) call.durationMs = e.durationMs;
-      if (e.request !== undefined) call.request = decodePayload(e.request);
-      if (e.payload !== undefined) call.result = decodePayload(e.payload);
-      if (e.error !== undefined) call.error = e.error;
-      return call;
-    }),
+    // Late completions move to the front of Activity. Diagnostics still follow dispatch order.
+    calls: state.activity
+      .toSorted((a, b) => a.startedAt - b.startedAt)
+      .map(e => {
+        const call: Record<string, unknown> = {
+          method: e.method,
+          status: e.status,
+          startedAt: new Date(e.startedAt).toISOString(),
+        };
+        if (e.writeId !== undefined) call.writeId = e.writeId;
+        if (e.recovered === true) call.recovered = true;
+        if (e.durationMs !== undefined) call.durationMs = e.durationMs;
+        if (e.request !== undefined) call.request = decodePayload(e.request);
+        if (e.payload !== undefined) call.result = decodePayload(e.payload);
+        if (e.error !== undefined) call.error = e.error;
+        return call;
+      }),
   };
   return JSON.stringify(bundle, null, 2);
 };

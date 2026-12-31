@@ -2,6 +2,7 @@
   "minPluginVersion": "0.9.0",
   "tools": {
     "ping": [],
+    "get_write_status": ["includeResult", "writeId"],
     "get_selection": [],
     "get_document": [],
     "get_node": ["nodeId"],

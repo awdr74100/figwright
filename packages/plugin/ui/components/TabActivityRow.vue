@@ -4,8 +4,9 @@ import { computed, ref } from 'vue';
 
 import { useSharedNow } from '../composables/useSharedNow.js';
 import { formatClockTime, formatRelativeTime } from '../lib/format.js';
-import type { ActivityEntry, ActivityStatus } from '../relay/state.js';
+import { isActiveCall, type ActivityEntry, type ActivityStatus } from '../relay/state.js';
 import { revealOnCanvas } from '../sandbox/commands.js';
+import UiCopyButton from './UiCopyButton.vue';
 import UiPayloadBlock from './UiPayloadBlock.vue';
 import UiSectionHeading from './UiSectionHeading.vue';
 
@@ -13,6 +14,7 @@ const props = defineProps<{ entry: ActivityEntry }>();
 
 const STATUS_COLOR = {
   pending: 'text-warning',
+  waiting: 'text-warning',
   ok: 'text-success',
   error: 'text-danger',
 } satisfies Record<ActivityStatus, string>;
@@ -33,6 +35,7 @@ const expanded = ref(false);
  */
 const expandable = computed(
   () =>
+    props.entry.writeId !== undefined ||
     props.entry.request !== undefined ||
     props.entry.payload !== undefined ||
     props.entry.error !== undefined,
@@ -42,10 +45,13 @@ const expandable = computed(
 const revealable = computed(() => (props.entry.nodeIds?.length ?? 0) > 0);
 const reveal = (): void => revealOnCanvas(props.entry.nodeIds ?? []);
 
+const active = computed(() => isActiveCall(props.entry));
+const duration = computed(() =>
+  active.value ? Math.max(0, now.value.getTime() - props.entry.startedAt) : props.entry.durationMs,
+);
+
 const durationTone = computed(() =>
-  props.entry.durationMs !== undefined && props.entry.durationMs > SLOW_CALL_MS
-    ? 'text-warning'
-    : 'text-faint',
+  duration.value !== undefined && duration.value > SLOW_CALL_MS ? 'text-warning' : 'text-faint',
 );
 </script>
 
@@ -74,22 +80,34 @@ const durationTone = computed(() =>
       >
         <span
           class="grid size-3 shrink-0 place-items-center"
-          :class="[STATUS_COLOR[entry.status], entry.status === 'pending' ? 'animate-breathe' : '']"
+          :class="[STATUS_COLOR[entry.status], active ? 'animate-breathe' : '']"
         >
           <Check v-if="entry.status === 'ok'" class="size-3" />
           <X v-else-if="entry.status === 'error'" class="size-3" />
           <span v-else class="size-1.5 rounded-full bg-current" />
         </span>
 
-        <span
-          class="min-w-0 flex-1 truncate font-medium"
-          :class="entry.status === 'error' ? 'text-danger' : 'text-fg'"
-        >
-          {{ entry.method }}
+        <span class="flex min-w-0 flex-1 flex-col">
+          <span
+            class="truncate font-medium"
+            :class="entry.status === 'error' ? 'text-danger' : 'text-fg'"
+            :title="entry.method"
+            >{{ entry.method }}</span
+          >
+          <span v-if="entry.status === 'waiting'" class="text-meta text-warning"
+            >Awaiting result</span
+          >
+          <span v-else-if="entry.recovered" class="text-meta text-dim">Late result</span>
         </span>
 
         <span class="shrink-0 text-meta tabular-nums" :class="durationTone">
-          {{ entry.durationMs === undefined ? '' : `${entry.durationMs}ms` }}
+          {{
+            duration === undefined
+              ? ''
+              : active || duration >= 10_000
+                ? `${(duration / 1000).toFixed(0)}s`
+                : `${duration}ms`
+          }}
         </span>
         <!-- Relative age reads best at a glance; the exact clock time is there on hover for when
              you're lining the panel up against a log or a recording. -->
@@ -154,7 +172,21 @@ const durationTone = computed(() =>
                editor (FigJam has no styles, Dev Mode is read-only) reads as an unexplained red
                line. The message can be long, so it wraps and scrolls rather than stretching the
                panel. -->
-          <div v-if="entry.error">
+          <div v-if="entry.writeId" class="flex items-center justify-between gap-2">
+            <span class="truncate font-mono text-meta text-faint" :title="entry.writeId"
+              >Write {{ entry.writeId }}</span
+            >
+            <UiCopyButton label="Copy write ID" :value="entry.writeId" compact />
+          </div>
+          <p v-if="entry.status === 'waiting'" class="text-meta leading-relaxed text-warning">
+            The agent stopped waiting. The edit may still finish; avoid repeating it. Its result
+            will appear here automatically.
+          </p>
+          <p v-else-if="entry.recovered" class="text-meta leading-relaxed text-dim">
+            This result arrived after the agent stopped waiting. The completed outcome is shown
+            below.
+          </p>
+          <div v-if="entry.error && entry.status !== 'waiting'">
             <UiSectionHeading class="mb-1">Error</UiSectionHeading>
             <p
               class="max-h-40 overflow-auto rounded-md bg-raised p-2 font-mono text-meta leading-snug wrap-break-word text-danger"
@@ -174,7 +206,7 @@ const durationTone = computed(() =>
                second layout shift when the real block arrives. -->
           <UiPayloadBlock
             v-if="entry.payload"
-            label="Payload → LLM"
+            :label="entry.recovered ? 'Recovered result' : 'Payload → LLM'"
             :preview="entry.payload.preview"
             :bytes="entry.payload.bytes"
             :truncated="entry.payload.truncated"

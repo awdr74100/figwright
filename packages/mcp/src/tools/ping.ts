@@ -19,9 +19,10 @@ export const pingTool: ToolSpec = {
     'each connected file as of its last activity, so a file whose tab has not been in front since ' +
     'it connected shows fileName: null — use list_files, which asks each plugin directly, when you ' +
     'need the names (and use_file to claim one). plugin.runningWrites lists the writes still ' +
-    'running in the file this ping reached (plugin.fileName), as { tool, runningMs }: a write of ' +
-    'yours that timed out is not cancelled, so wait until it is gone from there before reading what ' +
-    'it left or doing it again.',
+    'running in the file this ping reached (plugin.fileName), as { tool, runningMs, writeId? }. ' +
+    'A timed-out write is not cancelled. Use get_write_status with its writeId on this same file ' +
+    'to recover its outcome without repeating it. Older plugins omit writeId: wait until the ' +
+    'write is gone from runningWrites, then read what it left before deciding what to do.',
   inputSchema: z.object({}),
   kind: 'read',
 };
