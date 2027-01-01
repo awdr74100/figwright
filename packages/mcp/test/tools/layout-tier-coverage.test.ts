@@ -55,6 +55,8 @@ const APPEARANCE: Record<string, string> = {
   variableWidthStrokeProperties: 'a stroke width profile — how the stroke looks',
   textPathStartData: 'where text on a path starts — text styling, recovered on re-grounding',
   connectorLineType: "a FigJam connector's path shape — how the line looks",
+  isWideWidth: "a FigJam sticky's square or wide outline — its size is in width and height",
+  authorVisible: 'whether a sticky shows its author — how it looks',
   connectorStartStrokeCap: "a FigJam connector's start arrowhead — how the line looks",
   connectorEndStrokeCap: "a FigJam connector's end arrowhead — how the line looks",
   effects: 'appearance',

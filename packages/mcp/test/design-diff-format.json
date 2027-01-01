@@ -1,5 +1,5 @@
 {
-  "version": 14,
+  "version": 15,
   "fields": [
     "colorProfile",
     "globalVars",
@@ -22,6 +22,7 @@
     "nodes[].arcData.endingAngle",
     "nodes[].arcData.innerRadius",
     "nodes[].arcData.startingAngle",
+    "nodes[].authorVisible",
     "nodes[].blendMode",
     "nodes[].boundVariables",
     "nodes[].boundingBox",
@@ -247,6 +248,7 @@
     "nodes[].hyperlink.value",
     "nodes[].id",
     "nodes[].isMask",
+    "nodes[].isWideWidth",
     "nodes[].layout",
     "nodes[].layout.counterAxisAlignContent",
     "nodes[].layout.counterAxisAlignItems",

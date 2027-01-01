@@ -728,6 +728,10 @@ export interface SerializedNode {
   connectorLineType?: string;
   connectorStartStrokeCap?: string;
   connectorEndStrokeCap?: string;
+  /** A FigJam sticky note: the wide rectangle rather than the square. */
+  isWideWidth?: boolean;
+  /** Whether a sticky note shows its author's name; the name itself is not read. */
+  authorVisible?: boolean;
   opacity?: number;
   cornerRadius?: number | Mixed;
   /** Figma corner smoothing, 0–1 (0 = circular). */
@@ -937,6 +941,8 @@ export const SerializedNodeSchema = z.lazy(() =>
     connectorLineType: z.string().optional(),
     connectorStartStrokeCap: z.string().optional(),
     connectorEndStrokeCap: z.string().optional(),
+    isWideWidth: z.boolean().optional(),
+    authorVisible: z.boolean().optional(),
     opacity: z.number().optional(),
     cornerRadius: z.union([z.number(), z.literal(MIXED)]).optional(),
     cornerSmoothing: z.number().min(0).max(1).optional(),

@@ -354,6 +354,25 @@ describe('handleDesignDiff', () => {
       expect(changedFields(r)).toEqual([['characters', 'Bye']]);
     });
 
+    it('v14 sees sticky fields it could not hold as no change', async () => {
+      const shaped = (isWideWidth: boolean): GetDesignContextResult => {
+        const context = withFigJam('Ship it');
+        Object.assign(
+          context.nodes[0]!.children!.find(n => n.type === 'STICKY')!,
+          {
+            isWideWidth,
+            authorVisible: true,
+          },
+        );
+        return context;
+      };
+      await writeAt(14, withFigJam('Ship it'));
+      currentCtx = shaped(true);
+      expect((await diff()).status).toBe('no-changes');
+      await writeAt(SNAPSHOT_FORMAT_VERSION, shaped(false));
+      expect((await diff()).status).toBe('diff');
+    });
+
     it('a current baseline sees a sticky reworded and a connector re-routed', async () => {
       await writeAt(SNAPSHOT_FORMAT_VERSION, withFigJam('Ship it'));
       currentCtx = withFigJam('Ship it today', '1:1');

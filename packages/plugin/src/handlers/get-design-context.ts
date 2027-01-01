@@ -84,6 +84,8 @@ export const project = (node: SceneNode, detail: DetailLevel): DesignContextNode
   if (flat.connectorStart !== undefined) out.connectorStart = flat.connectorStart;
   if (flat.connectorEnd !== undefined) out.connectorEnd = flat.connectorEnd;
   if (flat.connectorLineType !== undefined) out.connectorLineType = flat.connectorLineType;
+  if (flat.isWideWidth !== undefined) out.isWideWidth = flat.isWideWidth;
+  if (flat.authorVisible !== undefined) out.authorVisible = flat.authorVisible;
   if (flat.connectorStartStrokeCap !== undefined) {
     out.connectorStartStrokeCap = flat.connectorStartStrokeCap;
   }
