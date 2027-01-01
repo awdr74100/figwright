@@ -35,6 +35,7 @@ import { createCreateInstanceHandler } from './create-instance.js';
 import { createCreatePaintStyleHandler } from './create-paint-style.js';
 import { createCreateRectangleHandler } from './create-rectangle.js';
 import { createCreateSectionHandler } from './create-section.js';
+import { createCreateShapeWithTextHandler } from './create-shape-with-text.js';
 import { createCreateShapeHandler } from './create-shape.js';
 import { createCreateTextStyleHandler } from './create-text-style.js';
 import { createCreateTextHandler } from './create-text.js';
@@ -284,6 +285,7 @@ export const createSandboxHandlers = (figmaApi: typeof figma): SandboxHandlers =
     create_component: createCreateComponentHandler(figmaCtx),
     create_section: createCreateSectionHandler(figmaCtx),
     create_connector: createCreateConnectorHandler(figmaCtx),
+    create_shape_with_text: createCreateShapeWithTextHandler(figmaCtx),
     create_instance: createCreateInstanceHandler(figmaCtx),
     combine_as_variants: createCombineAsVariantsHandler(figmaCtx),
     set_component_documentation: createSetComponentDocumentationHandler(figmaCtx),

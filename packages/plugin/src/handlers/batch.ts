@@ -2541,6 +2541,7 @@ const INVERSES: Readonly<Record<string, BatchInverse>> = {
   create_component: createComponentInverse,
   create_section: createInverse('create_section'),
   create_connector: createInverse('create_connector'),
+  create_shape_with_text: createInverse('create_shape_with_text'),
   import_image: createInverse('import_image'),
   import_svg: createInverse('import_svg'),
   create_vector: createInverse('create_vector'),

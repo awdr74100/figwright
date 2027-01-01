@@ -338,7 +338,8 @@ the obvious ones. These are ordered by how easily they're silently dropped.
     without its fold 3–17%. The two flat sources matched to 0.02%; the baked export in their place
     was 1–2% of the frame off, about the icon's own area.
 - **FigJam boards.** A sticky, shape with text, table cell or connector carries its words in
-  `characters`, like a TEXT node (read off a sublayer, characters only — no runs). A connector is an
+  `characters`, like a TEXT node (read off a sublayer, characters only — no runs). A shape's
+  `shapeType` is its flowchart meaning (DIAMOND a decision, ENG_DATABASE a store). A connector is an
   edge of the diagram: `connectorStart` / `connectorEnd` name the node each end attaches to
   (`endpointNodeId`) and where — a side (`magnet`) or a point in px from that node's top-left
   (`position`); a `position` alone is a free end, in px in the connector's parent's coordinates.
