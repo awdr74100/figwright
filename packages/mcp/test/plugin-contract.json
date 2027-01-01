@@ -1476,6 +1476,7 @@
       "x",
       "y"
     ],
+    "set_shape_type": ["nodeId", "requestId", "shapeType"],
     "create_instance": ["componentId", "componentKey", "name", "parentId", "requestId", "x", "y"],
     "combine_as_variants": ["name", "nodeIds", "parentId", "requestId"],
     "set_component_documentation": [

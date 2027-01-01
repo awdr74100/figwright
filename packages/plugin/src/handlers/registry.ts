@@ -122,6 +122,7 @@ import { createSetNodeVariableModeHandler } from './set-node-variable-mode.js';
 import { createSetOpacityHandler } from './set-opacity.js';
 import { createSetPositionHandler } from './set-position.js';
 import { createSetReactionsHandler } from './set-reactions.js';
+import { createSetShapeTypeHandler } from './set-shape-type.js';
 import { createSetStrokesHandler } from './set-strokes.js';
 import { createSetTextPropertiesHandler } from './set-text-properties.js';
 import { createSetTextRangeHandler } from './set-text-range.js';
@@ -286,6 +287,7 @@ export const createSandboxHandlers = (figmaApi: typeof figma): SandboxHandlers =
     create_section: createCreateSectionHandler(figmaCtx),
     create_connector: createCreateConnectorHandler(figmaCtx),
     create_shape_with_text: createCreateShapeWithTextHandler(figmaCtx),
+    set_shape_type: createSetShapeTypeHandler(figmaCtx),
     create_instance: createCreateInstanceHandler(figmaCtx),
     combine_as_variants: createCombineAsVariantsHandler(figmaCtx),
     set_component_documentation: createSetComponentDocumentationHandler(figmaCtx),

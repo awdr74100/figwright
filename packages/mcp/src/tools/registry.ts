@@ -134,6 +134,7 @@ import { setOpacityTool } from './set-opacity.js';
 import { setPositionTool } from './set-position.js';
 import { setReactionsTool } from './set-reactions.js';
 import { setRepeatTool } from './set-repeat.js';
+import { setShapeTypeTool } from './set-shape-type.js';
 import { setStrokesTool } from './set-strokes.js';
 import { setTextPathTool } from './set-text-path.js';
 import { setTextPropertiesTool } from './set-text-properties.js';
@@ -311,6 +312,7 @@ const DECLARED_TOOL_SPECS: readonly ToolSpec[] = [
   createSectionTool,
   createConnectorTool,
   createShapeWithTextTool,
+  setShapeTypeTool,
   createInstanceTool,
   combineAsVariantsTool,
   setComponentDocumentationTool,

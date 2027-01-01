@@ -6,7 +6,7 @@ import type { ToolSpec } from './spec.js';
 export const CREATE_SHAPE_WITH_TEXT_TOOL_NAME = 'create_shape_with_text';
 
 // Figma's ShapeWithTextNode['shapeType'].
-const shapeType = z.enum([
+export const shapeType = z.enum([
   'SQUARE',
   'ELLIPSE',
   'ROUNDED_RECTANGLE',

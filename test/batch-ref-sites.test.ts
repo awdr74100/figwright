@@ -267,6 +267,7 @@ const EXPECTED: string[] = [
   'set_reactions.reactions[].actions[].variableId → variableId',
   'set_reactions.reactions[].actions[].variableModeId → variableModeId',
   'set_repeat.nodeId → nodeId',
+  'set_shape_type.nodeId → nodeId',
   'set_strokes.nodeId → nodeId',
   'set_strokes.strokes[].boundVariables{*} → variableId',
   'set_strokes.strokes[].gradientStops[].boundVariables{*} → variableId',
