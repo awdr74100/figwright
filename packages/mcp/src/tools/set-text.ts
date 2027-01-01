@@ -14,7 +14,7 @@ export const setTextTool: ToolSpec = {
     'so a typo fix leaves a bold word or a link alone; the rewritten span takes the style of the ' +
     'text it replaces. For formatting (font, size, ' +
     'color, spacing) use set_text_properties, and to substitute text across many nodes use ' +
-    'find_replace_text (neither reaches a FigJam caption). Returns { ok, nodeId }.',
+    'find_replace_text (find_replace_text does not reach a FigJam caption). Returns { ok, nodeId }.',
   inputSchema: z.object({
     nodeId: z
       .string()

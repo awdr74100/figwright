@@ -23,11 +23,11 @@ export type MutateResult = z.infer<typeof MutateResultSchema>;
 /**
  * Result of set_text_properties: the text's size once the call is applied. Font, size, spacing and
  * wrapping all move it, and a requested width / height can be held off by a min / max bound or an
- * instance, so the size is read back rather than assumed.
+ * instance, so the size is read back rather than assumed. A FigJam caption has no box, so no size.
  */
 export const TextPropertiesResultSchema = MutateResultSchema.extend({
-  width: z.number(),
-  height: z.number(),
+  width: z.number().optional(),
+  height: z.number().optional(),
   /**
    * Why the box is not what the call asked for: a min / max bound held its size, or Figma did not
    * apply the mode or line clamp. Absent when it is.

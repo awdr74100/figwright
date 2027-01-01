@@ -279,8 +279,10 @@ rectangles, ellipses and text are made as anywhere else; join them with `create_
 - The words on a sticky, a shape with text, a table cell or a connector are rewritten with
   `set_text` on the node's own id (the text sublayer inside has none a tool can use); the runs the
   old and new words share keep their styling, as on any text. `scan_text_nodes` and `get_node`
-  read them. The other text tools (`set_text_properties`, `set_text_range`, `find_replace_text`)
-  do not reach them.
+  read them. `set_text_properties` styles the whole caption (font, size, spacing, case; no box,
+  alignment or wrap fields), once it has words. `set_text_range` and `find_replace_text` do not
+  reach them.
+- FigJam's size menu is Small 16 (the default), Medium 24, Large 40, Extra large 64, Huge 96.
 - Connectors exist only in FigJam: in a Figma Design file, draw an arrow with `create_vector`.
 
 ### Figma Draw: vectors, repeats, text on a path, brushes, patterns

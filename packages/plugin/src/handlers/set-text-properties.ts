@@ -12,7 +12,7 @@ import {
   writeTextBox,
 } from './text-box.js';
 import { isTextLike, unsupportedOnPath } from './text-like.js';
-import { captionHint } from './text-sublayer.js';
+import { facesToLoad, textHostOf } from './text-sublayer.js';
 
 type AutoResize = TextNode['textAutoResize'];
 
@@ -136,6 +136,18 @@ export const unshownMaxLines = (box: TextBox, maxLines: unknown): string | undef
   return undefined;
 };
 
+/** A FigJam caption has no box to size or align in, and refuses a wrap style (measured). */
+const NOT_ON_A_CAPTION = [
+  'textWrapStyle',
+  'textAlignHorizontal',
+  'textAlignVertical',
+  'textTruncation',
+  'maxLines',
+  'textAutoResize',
+  'width',
+  'height',
+] as const;
+
 /**
  * Set a TEXT node's typography + layout/overflow props. Figma requires every font on the node —
  * plus the target fontName, if changing it — to be loaded before _any_ of them is written: the
@@ -200,27 +212,44 @@ export const createSetTextPropertiesHandler =
     }
 
     const node = await figmaCtx.getNodeByIdAsync(p.nodeId);
-    if (!isTextLike(node)) {
+    // A sticky, shape with text, table cell or connector keeps its words in a sublayer.
+    const caption = node === null || isTextLike(node) ? null : textHostOf(node);
+    if (caption !== null) {
+      const refused = NOT_ON_A_CAPTION.filter(k => p[k] !== undefined);
+      if (refused.length > 0) {
+        throw new Error(
+          `set_text_properties: ${p.nodeId} is a FigJam caption, which has no text box or text wrapping — ` +
+            `${refused.join(', ')} cannot be set on it`,
+        );
+      }
+      // Answers ok and keeps nothing once words are written (measured), so it is refused.
+      if (caption.characters.length === 0) {
+        throw new Error(
+          `set_text_properties: ${p.nodeId} has an empty caption, which keeps no font settings — ` +
+            'write its words with set_text first',
+        );
+      }
+    } else if (!isTextLike(node)) {
       throw new Error(
-        `set_text_properties: node ${p.nodeId} is not a TEXT node or text on a path${captionHint(node)}`,
+        `set_text_properties: node ${p.nodeId} is not a TEXT node, text on a path, or a FigJam caption`,
       );
     }
     // Refused before anything is written, so a path never takes half of a call.
-    const missing = node.type === 'TEXT_PATH' ? unsupportedOnPath(p) : [];
+    const missing = node?.type === 'TEXT_PATH' ? unsupportedOnPath(p) : [];
     if (missing.length > 0) {
       throw new Error(
         `set_text_properties: ${p.nodeId} is text on a path, which has no ${missing.join(', ')} ` +
           '(its text follows the path, so there are no lines, boxes or paragraphs to set)',
       );
     }
-    if (node.type === 'TEXT_PATH' && (width !== undefined || height !== undefined)) {
+    if (node?.type === 'TEXT_PATH' && (width !== undefined || height !== undefined)) {
       throw new Error(
         `set_text_properties: ${p.nodeId} is text on a path, which has no text box to size — its ` +
           'text follows the path, so reshape the path itself instead',
       );
     }
     // The fields a path lacks were refused above, so the box-level writes below only reach TEXT.
-    const text = node as TextNode;
+    const text = (caption ?? node) as TextNode;
 
     // Every write below needs the node's font(s) loaded — the layout/overflow three included, which
     // is not obvious and was got wrong here: Figma rejects `maxLines`, `textTruncation` and
@@ -253,14 +282,37 @@ export const createSetTextPropertiesHandler =
       width !== undefined ||
       height !== undefined;
     if (willWrite) {
-      const fonts: FontNameInput[] =
-        text.fontName === figmaCtx.mixed && text.characters.length > 0
-          ? [...text.getRangeAllFontNames(0, text.characters.length)]
-          : [text.fontName as FontName];
+      const fonts: FontNameInput[] = facesToLoad(figmaCtx.mixed, text);
       // Copied above: getRangeAllFontNames hands back a frozen array (measured — see
       // set-text-range.ts), so pushing onto it threw on every mixed-font node given a fontName.
       if (fontName !== undefined) fonts.push(fontName);
       await Promise.all(fonts.map(font => figmaCtx.loadFontAsync(font)));
+    }
+
+    const writeTypography = (): void => {
+      // `fontName` is declared as `FontName` (style required) even though the API accepts a
+      // `FontNameInput` — its own JSDoc says so, and that is the only way to express "the instance
+      // closest to these axis values" without knowing the family's style names. The typings never
+      // widened the property alongside the setters, hence the cast.
+      if (fontName !== undefined) text.fontName = fontName as FontName;
+      if (p.fontSize !== undefined) text.fontSize = p.fontSize as number;
+      if (p.lineHeight !== undefined) text.lineHeight = p.lineHeight as LineHeight;
+      if (p.letterSpacing !== undefined) text.letterSpacing = p.letterSpacing as LetterSpacing;
+      if (p.textCase !== undefined) text.textCase = p.textCase as TextNode['textCase'];
+      if (p.textDecoration !== undefined)
+        text.textDecoration = p.textDecoration as TextNode['textDecoration'];
+      if (p.paragraphSpacing !== undefined) text.paragraphSpacing = p.paragraphSpacing as number;
+      if (p.paragraphIndent !== undefined) text.paragraphIndent = p.paragraphIndent as number;
+      if (p.textWrapStyle !== undefined)
+        text.textWrapStyle = p.textWrapStyle as TextNode['textWrapStyle'];
+      if (p.textAlignHorizontal !== undefined)
+        text.textAlignHorizontal = p.textAlignHorizontal as TextNode['textAlignHorizontal'];
+      if (p.textAlignVertical !== undefined)
+        text.textAlignVertical = p.textAlignVertical as TextNode['textAlignVertical'];
+    };
+    if (caption !== null) {
+      writeTypography();
+      return { ok: true, nodeId: p.nodeId } satisfies TextPropertiesResult;
     }
 
     const before = { width: text.width, height: text.height };
@@ -299,26 +351,7 @@ export const createSetTextPropertiesHandler =
         );
       }
     }
-
-    // `fontName` is declared as `FontName` (style required) even though the API accepts a
-    // `FontNameInput` — its own JSDoc says so, and that is the only way to express "the instance
-    // closest to these axis values" without knowing the family's style names. The typings never
-    // widened the property alongside the setters, hence the cast.
-    if (fontName !== undefined) text.fontName = fontName as FontName;
-    if (p.fontSize !== undefined) text.fontSize = p.fontSize as number;
-    if (p.lineHeight !== undefined) text.lineHeight = p.lineHeight as LineHeight;
-    if (p.letterSpacing !== undefined) text.letterSpacing = p.letterSpacing as LetterSpacing;
-    if (p.textCase !== undefined) text.textCase = p.textCase as TextNode['textCase'];
-    if (p.textDecoration !== undefined)
-      text.textDecoration = p.textDecoration as TextNode['textDecoration'];
-    if (p.paragraphSpacing !== undefined) text.paragraphSpacing = p.paragraphSpacing as number;
-    if (p.paragraphIndent !== undefined) text.paragraphIndent = p.paragraphIndent as number;
-    if (p.textWrapStyle !== undefined)
-      text.textWrapStyle = p.textWrapStyle as TextNode['textWrapStyle'];
-    if (p.textAlignHorizontal !== undefined)
-      text.textAlignHorizontal = p.textAlignHorizontal as TextNode['textAlignHorizontal'];
-    if (p.textAlignVertical !== undefined)
-      text.textAlignVertical = p.textAlignVertical as TextNode['textAlignVertical'];
+    writeTypography();
 
     const notes: string[] = unshown === undefined ? [] : [unshown];
     // The size the box is meant to end at: a fixed box's both sides, auto height's width — the
