@@ -37,6 +37,7 @@ import { createInstanceTool } from './create-instance.js';
 import { createPaintStyleTool } from './create-paint-style.js';
 import { createRectangleTool } from './create-rectangle.js';
 import { createSectionTool } from './create-section.js';
+import { createShapeWithTextTool } from './create-shape-with-text.js';
 import { createShapeTool } from './create-shape.js';
 import { createTextPathTool } from './create-text-path.js';
 import { createTextStyleTool } from './create-text-style.js';
@@ -133,6 +134,7 @@ import { setOpacityTool } from './set-opacity.js';
 import { setPositionTool } from './set-position.js';
 import { setReactionsTool } from './set-reactions.js';
 import { setRepeatTool } from './set-repeat.js';
+import { setShapeTypeTool } from './set-shape-type.js';
 import { setStrokesTool } from './set-strokes.js';
 import { setTextPathTool } from './set-text-path.js';
 import { setTextPropertiesTool } from './set-text-properties.js';
@@ -309,6 +311,8 @@ const DECLARED_TOOL_SPECS: readonly ToolSpec[] = [
   createComponentTool,
   createSectionTool,
   createConnectorTool,
+  createShapeWithTextTool,
+  setShapeTypeTool,
   createInstanceTool,
   combineAsVariantsTool,
   setComponentDocumentationTool,

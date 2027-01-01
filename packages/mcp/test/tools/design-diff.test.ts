@@ -354,6 +354,22 @@ describe('handleDesignDiff', () => {
       expect(changedFields(r)).toEqual([['characters', 'Bye']]);
     });
 
+    it('v14 sees a shape type it could not hold as no change', async () => {
+      const shaped = (shapeType: string): GetDesignContextResult => {
+        const context = withFigJam('Ship it');
+        Object.assign(
+          context.nodes[0]!.children!.find(n => n.type === 'STICKY')!,
+          { shapeType },
+        );
+        return context;
+      };
+      await writeAt(14, withFigJam('Ship it'));
+      currentCtx = shaped('DIAMOND');
+      expect((await diff()).status).toBe('no-changes');
+      await writeAt(SNAPSHOT_FORMAT_VERSION, shaped('SQUARE'));
+      expect((await diff()).status).toBe('diff');
+    });
+
     it('a current baseline sees a sticky reworded and a connector re-routed', async () => {
       await writeAt(SNAPSHOT_FORMAT_VERSION, withFigJam('Ship it'));
       currentCtx = withFigJam('Ship it today', '1:1');

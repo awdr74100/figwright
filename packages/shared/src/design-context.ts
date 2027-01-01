@@ -145,6 +145,7 @@ export interface DesignContextNode {
   connectorLineType?: string;
   connectorStartStrokeCap?: string;
   connectorEndStrokeCap?: string;
+  shapeType?: string;
   opacity?: number;
   cornerRadius?: number | typeof MIXED;
   /** Figma corner smoothing, 0–1; omitted when 0 (circular). */
@@ -416,6 +417,7 @@ export const DesignContextNodeSchema = z.lazy(() =>
     connectorLineType: z.string().optional(),
     connectorStartStrokeCap: z.string().optional(),
     connectorEndStrokeCap: z.string().optional(),
+    shapeType: z.string().optional(),
     opacity: z.number().optional(),
     cornerRadius: z.union([z.number(), z.literal(MIXED)]).optional(),
     cornerSmoothing: z.number().min(0).max(1).optional(),

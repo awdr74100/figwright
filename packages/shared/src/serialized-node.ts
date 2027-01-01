@@ -728,6 +728,8 @@ export interface SerializedNode {
   connectorLineType?: string;
   connectorStartStrokeCap?: string;
   connectorEndStrokeCap?: string;
+  /** The outline of a FigJam shape with text. */
+  shapeType?: string;
   opacity?: number;
   cornerRadius?: number | Mixed;
   /** Figma corner smoothing, 0–1 (0 = circular). */
@@ -937,6 +939,7 @@ export const SerializedNodeSchema = z.lazy(() =>
     connectorLineType: z.string().optional(),
     connectorStartStrokeCap: z.string().optional(),
     connectorEndStrokeCap: z.string().optional(),
+    shapeType: z.string().optional(),
     opacity: z.number().optional(),
     cornerRadius: z.union([z.number(), z.literal(MIXED)]).optional(),
     cornerSmoothing: z.number().min(0).max(1).optional(),

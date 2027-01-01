@@ -1,5 +1,5 @@
 {
-  "version": 14,
+  "version": 15,
   "fields": [
     "colorProfile",
     "globalVars",
@@ -373,6 +373,7 @@
     "nodes[].segments[].textCase",
     "nodes[].segments[].textDecoration",
     "nodes[].segments[].textWrapStyle",
+    "nodes[].shapeType",
     "nodes[].stroke",
     "nodes[].strokeAlign",
     "nodes[].strokeCap",

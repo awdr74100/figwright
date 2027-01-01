@@ -306,7 +306,15 @@ const connector = base({
   text: { characters: 'flows to' },
 });
 
+const shape = base({
+  id: 'i',
+  type: 'SHAPE_WITH_TEXT',
+  shapeType: 'DIAMOND',
+  text: { characters: 'x' },
+});
+
 const FIXTURES = [
+  shape,
   frameInGrid,
   connector,
   arcWithConstraints,

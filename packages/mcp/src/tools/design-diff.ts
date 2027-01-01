@@ -53,9 +53,11 @@ export const DESIGN_DIFF_TOOL_NAME = 'design_diff';
  * without them, unless it holds them itself, as with 3D (PLUGIN_FIELDS). v14: the sizing
  * (layoutSizingHorizontal / Vertical) of an auto-layout frame whose parent has no auto layout — a
  * component, a frame on the page — where it used to be read for an auto-layout parent's children
- * only; a v9 to v13 baseline is still diffed, against a capture without it (PLUGIN_FIELDS).
+ * only; a v9 to v13 baseline is still diffed, against a capture without it (PLUGIN_FIELDS). v15: a
+ * FigJam shape's shapeType — a v9 to v14 baseline is still diffed, against a capture without it
+ * (PLUGIN_FIELDS).
  */
-export const SNAPSHOT_FORMAT_VERSION = 14;
+export const SNAPSHOT_FORMAT_VERSION = 15;
 
 interface StyledNode {
   styleIds?: Record<string, string>;
@@ -185,6 +187,23 @@ const withoutOwnSizing = (context: GetDesignContextResult): GetDesignContextResu
   return copy;
 };
 
+const hasShapeType = (context: GetDesignContextResult): boolean => {
+  const visit = (node: { shapeType?: unknown; children?: readonly unknown[] }): boolean =>
+    node.shapeType !== undefined || (node.children ?? []).some(child => visit(child as object));
+  return context.nodes.some(node => visit(node as object));
+};
+
+/** A capture without what v15 added: the shape a v14 (or older) baseline was recorded in. */
+const withoutShapeType = (context: GetDesignContextResult): GetDesignContextResult => {
+  const copy = structuredClone(context);
+  const visit = (node: { shapeType?: unknown; children?: readonly unknown[] }): void => {
+    delete node.shapeType;
+    for (const child of node.children ?? []) visit(child as object);
+  };
+  for (const node of copy.nodes) visit(node as object);
+  return copy;
+};
+
 /**
  * Fields the plugin sends whatever format the server records — so a baseline in a format older than
  * `since` lacks them unless it was captured through a newer plugin, which `has` tells. Against one
@@ -198,6 +217,7 @@ const PLUGIN_FIELDS: readonly {
   { since: 12, has: hasDepth, without: withoutDepth },
   { since: 13, has: hasFigJamFields, without: withoutFigJamFields },
   { since: 14, has: hasOwnSizing, without: withoutOwnSizing },
+  { since: 15, has: hasShapeType, without: withoutShapeType },
 ];
 
 /**
@@ -212,6 +232,7 @@ const READABLE_OLDER_FORMATS: Readonly<Record<number, Cut>> = {
   11: context => context,
   12: context => context,
   13: context => context,
+  14: context => context,
 };
 
 /**
