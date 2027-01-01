@@ -354,6 +354,26 @@ describe('handleDesignDiff', () => {
       expect(changedFields(r)).toEqual([['characters', 'Bye']]);
     });
 
+    it.each([9, 12, 14])(
+      'v%i sees a caption’s size it could not hold as no change',
+      async version => {
+        const sized = (fontSize: number): GetDesignContextResult => {
+          const context = withFigJam('Ship it');
+          Object.assign(
+            context.nodes[0]!.children!.find(n => n.type === 'STICKY')!,
+            { fontSize },
+          );
+          return context;
+        };
+        await writeAt(version, withFigJam('Ship it'));
+        currentCtx = sized(24);
+        // Below v13 the caption's words are cut too, which withFigJam's baseline holds.
+        expect((await diff()).status).toBe('no-changes');
+        await writeAt(SNAPSHOT_FORMAT_VERSION, sized(16));
+        expect((await diff()).status).toBe('diff');
+      },
+    );
+
     it('a current baseline sees a sticky reworded and a connector re-routed', async () => {
       await writeAt(SNAPSHOT_FORMAT_VERSION, withFigJam('Ship it'));
       currentCtx = withFigJam('Ship it today', '1:1');

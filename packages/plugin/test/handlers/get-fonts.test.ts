@@ -138,3 +138,18 @@ describe('get_fonts on text set along a path', () => {
     expect(result.fonts).toEqual([{ fontName: { family: 'Inter', style: 'Bold' }, count: 1 }]);
   });
 });
+
+describe('get_fonts on FigJam captions', () => {
+  it('counts the face of a caption with words and skips an empty one', async () => {
+    const caption = (characters: string) => ({
+      type: 'STICKY',
+      text: { characters, fontName: { family: 'Inter', style: 'Bold' } },
+    });
+    const handler = createGetFontsHandler({
+      currentPage: { children: [caption('hi'), caption('')] },
+    } as unknown as typeof figma);
+    expect(await handler({})).toMatchObject({
+      fonts: [{ fontName: { family: 'Inter', style: 'Bold' }, count: 1 }],
+    });
+  });
+});

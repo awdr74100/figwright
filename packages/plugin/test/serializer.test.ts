@@ -3231,6 +3231,32 @@ describe('FigJam captions and connectors', () => {
     }
   });
 
+  it('reads back the typography set_text_properties writes on a caption with words', () => {
+    const text = {
+      characters: 'hi',
+      fontSize: 24,
+      fontName: { family: 'Inter', style: 'Bold' },
+      lineHeight: { unit: 'AUTO' },
+      letterSpacing: { unit: 'PERCENT', value: 0 },
+      textCase: 'UPPER',
+      textDecoration: 'NONE',
+    };
+    expect(serializeFlatSync(fake({ type: 'CONNECTOR', text }))).toMatchObject({
+      fontSize: 24,
+      fontName: { family: 'Inter', style: 'Bold' },
+      textCase: 'UPPER',
+    });
+    const run = { ...text, start: 0, end: 2, fills: [], hyperlink: null };
+    const mixed = { ...text, fontName: Symbol('mixed'), getStyledTextSegments: () => [run] };
+    expect(serializeFlatSync(fake({ type: 'CONNECTOR', text: mixed })).segments).toMatchObject([
+      { characters: 'hi', fontName: { style: 'Bold' }, fontSize: 24 },
+    ]);
+    const empty = { ...text, characters: '' };
+    expect(serializeFlatSync(fake({ type: 'CONNECTOR', text: empty }))).not.toHaveProperty(
+      'fontSize',
+    );
+  });
+
   it('reads no words off a node of another type that happens to have a `text` field', () => {
     expect(
       serializeFlatSync(fake({ type: 'FRAME', text: { characters: 'x' } })).characters,
