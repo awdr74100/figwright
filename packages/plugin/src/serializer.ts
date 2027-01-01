@@ -654,6 +654,10 @@ const enrichWithMixins = (
   const scene3d = readScene3d(node);
   if (scene3d !== undefined) out.scene3d = scene3d;
   if (node.type === 'CONNECTOR') Object.assign(out, readConnector(node));
+  if (node.type === 'STICKY') {
+    out.isWideWidth = node.isWideWidth;
+    out.authorVisible = node.authorVisible;
+  }
   if ('opacity' in node) {
     const opacity = node.opacity;
     if (typeof opacity === 'number') out.opacity = opacity;

@@ -38,6 +38,7 @@ import { createPaintStyleTool } from './create-paint-style.js';
 import { createRectangleTool } from './create-rectangle.js';
 import { createSectionTool } from './create-section.js';
 import { createShapeTool } from './create-shape.js';
+import { createStickyTool } from './create-sticky.js';
 import { createTextPathTool } from './create-text-path.js';
 import { createTextStyleTool } from './create-text-style.js';
 import { createTextTool } from './create-text.js';
@@ -309,6 +310,7 @@ const DECLARED_TOOL_SPECS: readonly ToolSpec[] = [
   createComponentTool,
   createSectionTool,
   createConnectorTool,
+  createStickyTool,
   createInstanceTool,
   combineAsVariantsTool,
   setComponentDocumentationTool,

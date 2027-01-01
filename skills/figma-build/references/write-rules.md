@@ -281,6 +281,9 @@ rectangles, ellipses and text are made as anywhere else; join them with `create_
   old and new words share keep their styling, as on any text. `scan_text_nodes` and `get_node`
   read them. The other text tools (`set_text_properties`, `set_text_range`, `find_replace_text`)
   do not reach them.
+- A note on a board is `create_sticky`, not a rectangle with text over it. It has no free size
+  (square, or wide with `isWideWidth`) and no outline; in one `batch`, connectors attach to it
+  with `endpointNodeId: "$N"`. FigJam only.
 - Connectors exist only in FigJam: in a Figma Design file, draw an arrow with `create_vector`.
 
 ### Figma Draw: vectors, repeats, text on a path, brushes, patterns

@@ -306,7 +306,16 @@ const connector = base({
   text: { characters: 'flows to' },
 });
 
+const sticky = base({
+  id: 'j',
+  type: 'STICKY',
+  isWideWidth: true,
+  authorVisible: false,
+  text: { characters: 'x' },
+});
+
 const FIXTURES = [
+  sticky,
   frameInGrid,
   connector,
   arcWithConstraints,
