@@ -40,11 +40,8 @@ export const facesToLoad = (
   return face.family === '' ? [CAPTION_FONT] : [face];
 };
 
-/**
- * Appended where a text-styling tool refuses a node: a FigJam caption's words can still be
- * rewritten, with set_text — the one text tool that reaches them.
- */
+/** Appended where a text tool refuses a node: which tools do reach a FigJam caption. */
 export const captionHint = (node: BaseNode | null): string =>
   node !== null && TEXT_SUBLAYER_TYPES.has(node.type)
-    ? ` — a FigJam ${node.type}'s words are rewritten with set_text, which is the one text tool that reaches them`
+    ? ` — a FigJam ${node.type}'s words are rewritten with set_text and styled as a whole with set_text_properties`
     : '';

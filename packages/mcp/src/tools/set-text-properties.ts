@@ -50,7 +50,9 @@ export const setTextPropertiesTool: ToolSpec = {
     'path (TEXT_PATH) takes fontName, fontSize, ' +
     'letterSpacing, textCase and the two alignments — on a path textAlignHorizontal anchors the ' +
     'text at its start point and textAlignVertical picks the side of the path; the line, ' +
-    'paragraph, decoration and box fields are refused there. Inside an instance, whose layers ' +
+    'paragraph, decoration and box fields are refused there. A FigJam STICKY, SHAPE_WITH_TEXT, TABLE_CELL or ' +
+    'CONNECTOR takes the typography fields on its whole caption (pass the container id); ' +
+    'textWrapStyle, alignment and box fields are refused there, an empty caption is refused (write it with set_text first), and it returns { ok, nodeId }. Inside an instance, whose layers ' +
     'Figma mostly will not resize, a box change that needs a resize (a new size, or re-fitting ' +
     'it at a new width) is refused before anything is written; NONE / TRUNCATE fixing ' +
     'auto-sized text where it stands needs none. Returns { ok, nodeId, ' +
@@ -58,10 +60,17 @@ export const setTextPropertiesTool: ToolSpec = {
     'is not what was asked (a min / max bound held its size, Figma did not apply the mode or ' +
     'clamp, a maxLines was left out, or a maxHeight was cleared).',
   inputSchema: z.object({
-    nodeId: z.string().describe('TEXT node id'),
+    nodeId: z.string().describe('TEXT / TEXT_PATH node id, or a FigJam caption container id'),
     // Typography (font load happens automatically when any of these is set)
     fontName: fontNameSchema.optional(),
-    fontSize: z.number().positive().optional().describe('Font size in px'),
+    fontSize: z
+      .number()
+      .positive()
+      .optional()
+      .describe(
+        'Font size in px. FigJam’s size menu: Small 16 (its default), Medium 24, Large 40, ' +
+          'Extra large 64, Huge 96',
+      ),
     lineHeight: lineHeight.optional(),
     letterSpacing: letterSpacing.optional(),
     paragraphSpacing: z

@@ -3,6 +3,7 @@ import type { FontUsage, GetFontsResult } from '@figwright/shared';
 import type { SandboxToolHandler } from '../dispatcher.js';
 import { serializeFontName } from '../serializer.js';
 import { walk } from '../traverse.js';
+import { textHostOf } from './text-sublayer.js';
 
 const isFontName = (value: unknown): value is FontName =>
   typeof value === 'object' && value !== null && 'family' in value && 'style' in value;
@@ -39,8 +40,10 @@ export const createGetFontsHandler =
     };
 
     for (const node of walk(figmaCtx.currentPage.children)) {
-      if (node.type !== 'TEXT' && node.type !== 'TEXT_PATH') continue;
-      const text = node as TextNode | TextPathNode;
+      const isText = node.type === 'TEXT' || node.type === 'TEXT_PATH';
+      // A FigJam caption's faces count too; an empty one names none.
+      const text = (isText ? node : textHostOf(node)) as TextNode | TextPathNode | null;
+      if (text === null || (!isText && text.characters.length === 0)) continue;
       if (isFontName(text.fontName)) {
         tally(text.fontName);
       } else {

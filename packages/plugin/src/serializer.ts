@@ -516,13 +516,17 @@ const TEXT_PATH_SEGMENT_FIELDS = [
 ] as const satisfies readonly (typeof SEGMENT_FIELDS)[number][];
 
 /** Break a mixed-style TEXT node into runs of uniform styling (so inline bold/links/colors survive). */
-const serializeTextSegments = (text: TextNode | TextPathNode): SerializedTextSegment[] => {
+const serializeTextSegments = (
+  text: TextNode | TextPathNode,
+  // A FigJam caption has no box of its own, so its caller passes the container's.
+  box: { width: number; height: number } = text,
+): SerializedTextSegment[] => {
   const segments = text.getStyledTextSegments([
     ...(text.type === 'TEXT_PATH' ? TEXT_PATH_SEGMENT_FIELDS : SEGMENT_FIELDS),
   ]) as StyledTextSegment[];
   // A gradient on a text run is positioned across the whole TEXT node's box, not the run's, so the
   // node's own size is what turns its axis matrix into a CSS angle — same as for a node fill.
-  const ownerSize = { width: text.width, height: text.height };
+  const ownerSize = { width: box.width, height: box.height };
   return segments.map(s => {
     const out: SerializedTextSegment = {
       characters: s.characters,
@@ -1019,9 +1023,47 @@ const enrichWithMixins = (
     }
   } else {
     // A FigJam sticky, shape with text, table cell or connector keeps its words in a sublayer no
-    // tool can address (text-sublayer.ts): they are read off the container, characters only.
+    // tool can address (text-sublayer.ts): they are read off the container.
     const host = textHostOf(node);
-    if (host !== null) out.characters = host.characters;
+    if (host !== null) {
+      out.characters = host.characters;
+      // The typography set_text_properties writes. An empty caption names no face and keeps none.
+      if (host.characters.length > 0) {
+        out.fontSize = typeof host.fontSize === 'number' ? host.fontSize : MIXED;
+        out.fontName = isFontName(host.fontName) ? serializeFontName(host.fontName) : MIXED;
+        out.lineHeight = serializeLineHeight(host.lineHeight);
+        out.letterSpacing = serializeLetterSpacing(host.letterSpacing);
+        out.textCase = typeof host.textCase === 'string' ? host.textCase : MIXED;
+        out.textDecoration = typeof host.textDecoration === 'string' ? host.textDecoration : MIXED;
+        if (typeof host.paragraphSpacing === 'number') out.paragraphSpacing = host.paragraphSpacing;
+        if (typeof host.paragraphIndent === 'number') out.paragraphIndent = host.paragraphIndent;
+        const link = host.hyperlink;
+        if (link !== null && typeof link === 'object') {
+          out.hyperlink = { type: link.type, value: link.value };
+        }
+        // A uniform list varies in no style, so it is probed as a TEXT node's is.
+        let hasList = false;
+        if (host.characters.includes('\n') && typeof host.getRangeListOptions === 'function') {
+          const list = host.getRangeListOptions(0, host.characters.length);
+          hasList = typeof list === 'symbol' || list.type !== 'NONE';
+        }
+        // Mixed runs (one bold word) and lists expand like a TEXT node's.
+        const varies = [
+          host.fontName,
+          host.fontSize,
+          host.fills,
+          host.textCase,
+          host.textDecoration,
+          host.hyperlink,
+        ].some(value => typeof value === 'symbol');
+        if (varies || hasList) {
+          out.segments = serializeTextSegments(
+            host as unknown as TextNode,
+            node as unknown as { width: number; height: number },
+          );
+        }
+      }
+    }
   }
 
   return out;

@@ -832,3 +832,43 @@ describe('set_text_properties on text set along a path', () => {
     expect(node).not.toHaveProperty('fontSize');
   });
 });
+
+describe('set_text_properties on a FigJam caption', () => {
+  // None of a TEXT node's box fields.
+  const connector = () => ({
+    id: '1:1',
+    type: 'CONNECTOR',
+    text: { characters: 'yes', fontName: { family: 'Inter', style: 'Medium' }, fontSize: 16 },
+  });
+
+  it('styles the sublayer of every caption holder, keyed by the container id', async () => {
+    for (const type of ['STICKY', 'SHAPE_WITH_TEXT', 'TABLE_CELL', 'CONNECTOR']) {
+      const node = { ...connector(), type };
+      const load = vi.fn<() => Promise<void>>(async () => {});
+      const handler = createSetTextPropertiesHandler(fakeFigma(node, load));
+      expect(await handler({ nodeId: '1:1', fontSize: 24 })).toEqual({ ok: true, nodeId: '1:1' });
+      expect(node.text.fontSize).toBe(24);
+      expect(load).toHaveBeenCalledWith({ family: 'Inter', style: 'Medium' });
+    }
+  });
+
+  it('refuses an empty caption, which would not keep the setting', async () => {
+    const node = connector();
+    node.text.characters = '';
+    const handler = createSetTextPropertiesHandler(fakeFigma(node));
+    await expect(handler({ nodeId: '1:1', fontSize: 24 })).rejects.toThrow(/set_text first/);
+    expect(node.text.fontSize).toBe(16);
+  });
+
+  it('refuses box and alignment fields before writing anything', async () => {
+    const node = connector();
+    const handler = createSetTextPropertiesHandler(fakeFigma(node));
+    await expect(handler({ nodeId: '1:1', fontSize: 24, width: 100 })).rejects.toThrow(
+      /width cannot be set/,
+    );
+    await expect(
+      handler({ nodeId: '1:1', fontSize: 24, textWrapStyle: 'BALANCE' }),
+    ).rejects.toThrow(/textWrapStyle cannot be set/);
+    expect(node.text.fontSize).toBe(16);
+  });
+});

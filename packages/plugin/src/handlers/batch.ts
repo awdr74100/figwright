@@ -262,7 +262,7 @@ const editedText = (node: BaseNode | null, sublayers: boolean): TextLike | null 
   return sublayers ? (textHostOf(node) as unknown as TextLike | null) : null;
 };
 
-/** `sublayers`: the tool edits a FigJam caption too (set_text does; the range tools do not). */
+/** `sublayers`: the tool edits a FigJam caption too (set_text and set_text_properties do). */
 const textInverse = (tool: string, sublayers = false): BatchInverse => ({
   async capture(figmaCtx, params) {
     const id = stringParam(params, 'nodeId', tool);
@@ -304,9 +304,9 @@ const BOX_PARAMS = ['width', 'height', 'textAutoResize', 'textTruncation', 'maxL
  * not refused up front: the op itself lands as it would outside a batch.
  */
 const textPropertiesInverse: BatchInverse = {
-  ...textInverse('set_text_properties'),
+  ...textInverse('set_text_properties', true),
   async capture(figmaCtx, params) {
-    const captured = (await textInverse('set_text_properties').capture(
+    const captured = (await textInverse('set_text_properties', true).capture(
       figmaCtx,
       params,
     )) as TextState;
@@ -331,7 +331,12 @@ const textPropertiesInverse: BatchInverse = {
       unbindAdded(node, box.bindings);
       restoreGeometry(node as SceneNode, box.geometry);
     }
-    const note = await textInverse('set_text_properties').undo(figmaCtx, params, captured, result);
+    const note = await textInverse('set_text_properties', true).undo(
+      figmaCtx,
+      params,
+      captured,
+      result,
+    );
     if (box !== null && node !== null) rebind(node, box.bindings);
     return note;
   },
